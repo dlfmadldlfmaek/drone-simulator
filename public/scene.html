@@ -115,17 +115,22 @@
   .grade-u { color: #f44; font-weight: bold; }
   /* 모바일에서 키보드 도움말 숨김 */
   @media (max-width: 768px) {
-    #controls { display: none; }
-    #exam-info { display: none; }
-    #hud { font-size: 14px; min-width: 180px; padding: 8px 12px; }
-    #cam-label { font-size: 14px; padding: 7px 12px; }
-    #exam-overlay h1 { font-size: 28px; }
-    #exam-overlay p { font-size: 15px; }
-    .exam-btn { font-size: 18px; padding: 14px 36px; }
-    #exam-instruction { font-size: 22px; padding: 16px 24px; }
-    #exam-progress { font-size: 14px; }
-    .result-table { font-size: 13px; }
-    .result-table th, .result-table td { padding: 6px 8px; }
+    #controls { display: none !important; }
+    #exam-info { display: none !important; }
+    #cam-label { font-size: 12px; padding: 5px 10px; top: auto; bottom: 170px; right: auto; left: 50%; transform: translateX(-50%); }
+    #hud { font-size: 12px; min-width: auto; padding: 6px 10px; line-height: 1.5; top: 6px; left: 6px; }
+    #exam-progress { font-size: 13px; padding: 6px 12px; top: 6px; }
+    #exam-instruction { font-size: 18px; padding: 12px 20px; top: 40%; }
+    .mobile-btns { bottom: 165px; gap: 6px; }
+    .mbtn { padding: 7px 10px; font-size: 12px; }
+    .joystick-zone { width: 120px; height: 120px; bottom: 15px; }
+    .joy-knob { width: 42px; height: 42px; }
+    .joy-label { display: none; }
+    #exam-overlay h1 { font-size: 24px; }
+    #exam-overlay p { font-size: 14px; }
+    .exam-btn { font-size: 16px; padding: 12px 30px; }
+    .result-table { font-size: 11px; }
+    .result-table th, .result-table td { padding: 4px 6px; }
   }
 </style>
 </head>
