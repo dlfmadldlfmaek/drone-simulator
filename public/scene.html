@@ -1,0 +1,2199 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>드론 실기시험 시뮬레이터</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #000; }
+  canvas { display: block; }
+  #hud {
+    position: fixed; top: 12px; left: 12px;
+    color: #0f0; font: 16px monospace;
+    background: rgba(0,0,0,0.75); padding: 12px 16px;
+    border-radius: 8px; pointer-events: none; z-index: 10;
+    line-height: 1.8; min-width: 260px;
+  }
+  #controls {
+    position: fixed; bottom: 12px; left: 12px;
+    color: #ccc; font: 14px monospace;
+    background: rgba(0,0,0,0.75); padding: 10px 14px;
+    border-radius: 8px; pointer-events: none; z-index: 10;
+    line-height: 1.6;
+  }
+  #cam-label {
+    position: fixed; top: 12px; right: 12px;
+    color: #fff; font: 16px monospace; font-weight: bold;
+    background: rgba(0,0,0,0.75); padding: 10px 16px;
+    border-radius: 8px; pointer-events: none; z-index: 10;
+  }
+  #exam-info {
+    position: fixed; top: 55px; right: 12px;
+    color: #ff0; font: 14px monospace;
+    background: rgba(0,0,0,0.75); padding: 10px 14px;
+    border-radius: 8px; pointer-events: none; z-index: 10;
+    line-height: 1.6;
+  }
+  /* ── 모바일 조이스틱 ── */
+  .joystick-zone {
+    position: fixed; bottom: 20px; width: 140px; height: 140px;
+    z-index: 20; touch-action: none;
+    display: none; /* JS에서 모바일이면 표시 */
+  }
+  #joy-left { left: 20px; }
+  #joy-right { right: 20px; }
+  .joy-base {
+    width: 100%; height: 100%; border-radius: 50%;
+    background: rgba(255,255,255,0.12); border: 2px solid rgba(255,255,255,0.25);
+    position: relative;
+  }
+  .joy-knob {
+    width: 50px; height: 50px; border-radius: 50%;
+    background: rgba(255,255,255,0.4);
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .joy-label {
+    position: absolute; top: -20px; left: 0; right: 0;
+    text-align: center; color: rgba(255,255,255,0.5);
+    font: 13px monospace; pointer-events: none;
+  }
+  /* 모바일 버튼 */
+  .mobile-btns {
+    position: fixed; bottom: 170px; left: 50%; transform: translateX(-50%);
+    display: none; z-index: 20; gap: 8px;
+  }
+  .mobile-btns.show { display: flex; }
+  .mbtn {
+    padding: 10px 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.3);
+    background: rgba(0,0,0,0.6); color: #fff; font: 15px monospace;
+    touch-action: manipulation; cursor: pointer;
+  }
+  .mbtn:active { background: rgba(255,255,255,0.2); }
+  /* ── 시험 모드 UI ── */
+  #exam-overlay {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.85); z-index: 100; color: #fff; font-family: monospace;
+  }
+  #exam-overlay.hidden { display: none; }
+  .hidden { display: none !important; }
+  #exam-overlay h1 { font-size: 36px; margin-bottom: 20px; }
+  #exam-overlay p { font-size: 17px; color: #aaa; margin-bottom: 10px; max-width: 480px; text-align: center; line-height: 1.7; }
+  .exam-btn {
+    padding: 16px 48px; margin: 8px; border-radius: 10px; border: 2px solid #0cf;
+    background: transparent; color: #0cf; font: bold 20px monospace;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .exam-btn:hover { background: #0cf; color: #000; }
+  #exam-instruction {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    color: #fff; font: bold 28px monospace; text-align: center;
+    background: rgba(0,0,0,0.7); padding: 20px 36px; border-radius: 12px;
+    pointer-events: none; z-index: 30; display: none;
+    border: 1px solid rgba(0,207,255,0.4);
+  }
+  #exam-progress {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    color: #fff; font: 16px monospace;
+    background: rgba(0,0,0,0.75); padding: 10px 20px;
+    border-radius: 8px; pointer-events: none; z-index: 30; display: none;
+    text-align: center; line-height: 1.7;
+  }
+  #exam-result {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.9); z-index: 100; color: #fff; font-family: monospace;
+    overflow-y: auto;
+  }
+  .result-table { border-collapse: collapse; margin: 20px 0; font-size: 16px; }
+  .result-table th, .result-table td { padding: 10px 16px; border: 1px solid #444; text-align: center; }
+  .result-table th { background: #222; color: #0cf; }
+  .grade-s { color: #0f0; font-weight: bold; }
+  .grade-u { color: #f44; font-weight: bold; }
+  /* 모바일에서 키보드 도움말 숨김 */
+  @media (max-width: 768px) {
+    #controls { display: none; }
+    #exam-info { display: none; }
+    #hud { font-size: 14px; min-width: 180px; padding: 8px 12px; }
+    #cam-label { font-size: 14px; padding: 7px 12px; }
+    #exam-overlay h1 { font-size: 28px; }
+    #exam-overlay p { font-size: 15px; }
+    .exam-btn { font-size: 18px; padding: 14px 36px; }
+    #exam-instruction { font-size: 22px; padding: 16px 24px; }
+    #exam-progress { font-size: 14px; }
+    .result-table { font-size: 13px; }
+    .result-table th, .result-table td { padding: 6px 8px; }
+  }
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="cam-label">FREE CAM</div>
+<div id="exam-info">
+  무인멀티콥터 실기시험장<br>
+  80m × 35m 규격<br>
+  원형코스: 직경 15m<br>
+  직진비행: 50m (A→E)<br>
+  비행고도: 3~5m
+</div>
+<div id="controls">
+  W/S: 상승/하강 &nbsp; A/D: 좌/우 회전<br>
+  I/K: 전진/후진 &nbsp; J/L: 좌/우 이동<br>
+  G: GPS/ATTI &nbsp; V: 시점 &nbsp; H: 가이드<br>
+  R: 리셋<br>
+  Mouse: 카메라 (Free모드)
+</div>
+
+<!-- 시험 모드 -->
+<div id="exam-overlay">
+  <h1>드론 실기시험 시뮬레이터</h1>
+  <p>무인멀티콥터 1종 실기시험 코스<br>9개 과목을 순서대로 수행합니다</p>
+  <p style="color:#ff0;font-size:12px">
+    ①이륙·A이동 → ②호버링(우→좌→전)<br>
+    ③직진·후진 → ④삼각비행(D→상승→B)<br>
+    ⑤원주비행 → ⑥비상착륙(F)<br>
+    ⑦정상착륙(ATTI) → ⑧측풍착륙(GPS)
+  </p>
+  <p id="gamepad-status" style="color:#888;font-size:11px">게임패드: 미연결</p>
+  <div style="margin-top:16px">
+    <button class="exam-btn" id="btn-exam-start">시험 시작 (실기+구술)</button>
+    <button class="exam-btn" id="btn-flight-only" style="border-color:#f80;color:#f80">실기만 시작</button>
+    <button class="exam-btn" id="btn-free-fly" style="border-color:#888;color:#888">자유비행</button>
+  </div>
+</div>
+
+<!-- 구술시험 -->
+<div id="oral-exam" class="hidden" style="position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,0.92);z-index:110;color:#fff;font-family:monospace;padding:20px">
+  <div style="max-width:600px;width:100%">
+    <h2 id="oral-title" style="font-size:24px;margin-bottom:20px;text-align:center">구술시험 (1/5)</h2>
+    <p id="oral-question" style="font-size:18px;line-height:1.8;margin-bottom:24px;text-align:center"></p>
+    <div id="oral-choices" style="display:flex;flex-direction:column;gap:12px"></div>
+    <p id="oral-feedback" style="margin-top:16px;font-size:16px;text-align:center;min-height:24px"></p>
+  </div>
+</div>
+<div id="exam-instruction"></div>
+<div id="exam-progress"></div>
+<div id="exam-result"></div>
+
+<!-- 모바일 조이스틱 -->
+<div class="joystick-zone" id="joy-left">
+  <span class="joy-label">Throttle / Yaw</span>
+  <div class="joy-base"><div class="joy-knob" id="knob-left"></div></div>
+</div>
+<div class="joystick-zone" id="joy-right">
+  <span class="joy-label">Pitch / Roll</span>
+  <div class="joy-base"><div class="joy-knob" id="knob-right"></div></div>
+</div>
+
+<!-- 모바일 버튼 -->
+<div class="mobile-btns" id="mobile-btns">
+  <button class="mbtn" id="btn-mode">GPS</button>
+  <button class="mbtn" id="btn-cam">CAM</button>
+  <button class="mbtn" id="btn-guide">GUIDE</button>
+  <button class="mbtn" id="btn-reset">RST</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ════════════════════════════════════════════════════════
+//  RENDERER & SCENE
+// ════════════════════════════════════════════════════════
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.BasicShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xb0cfe0);
+scene.fog = new THREE.Fog(0xb0cfe0, 120, 250);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 300);
+camera.position.set(0, 35, 45);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+orbit.target.set(0, 0, -15);
+
+// ════════════════════════════════════════════════════════
+//  LIGHTS
+// ════════════════════════════════════════════════════════
+scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+const sun = new THREE.DirectionalLight(0xfff5e0, 1.2);
+sun.position.set(20, 40, 15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.001;
+sun.shadow.camera.left = -50; sun.shadow.camera.right = 50;
+sun.shadow.camera.top = 50; sun.shadow.camera.bottom = -70;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0x9db8cc, 0x4a7c59, 0.2));
+
+// ════════════════════════════════════════════════════════
+//  무인멀티콥터 실기시험 코스 (1종/2종 표준)
+//  근거: 초경량비행장치 조종자 증명 운영세칙
+//
+//  좌표계: X = 좌우, Z = 전후 (- = 전방), Y = 높이
+//  원점 = 이착륙장(H) 중심
+//
+//  배치도 (80m × 35m):
+//
+//                 E (전방 57.5m)
+//                 ●
+//                 │ 50m 직진비행
+//                 │
+//           C (12시)
+//           ●
+//          ╱   ╲
+//   B(9시)● A(중심)● D(3시)   ← 직경 15m 원형코스
+//          ╲   ╱                 A = H에서 전방 7.5m
+//           ●
+//           │
+//     7.5m  │
+//           │
+//      ┌────┴────┐
+// F ●  │    H    │  ← 이착륙장 2m×2m
+//(비상) └─────────┘
+//           │
+//     15m   │
+//           │
+//           P  ← 조종자 위치
+//
+// ════════════════════════════════════════════════════════
+
+const FIELD_X = 80;   // 가로 80m
+const FIELD_Z = 80;   // 세로 80m
+
+// 이착륙장 (H)
+const PAD_SIZE = 2;   // 2m × 2m
+const PAD_POS = [0, 0];
+
+// 비상착륙장 (F) — H의 좌측 5m
+const EPAD_POS = [-5, 0];
+
+// 원형코스 중심 (A) — H에서 전방 7.5m
+const A_POS = [0, -7.5];
+const CIRCLE_R = 7.5; // 반지름 7.5m (직경 15m)
+
+// 원형코스 포인트
+const B_POS = [A_POS[0] - CIRCLE_R, A_POS[1]];   // 9시 (좌측)
+const C_POS = [A_POS[0], A_POS[1] - CIRCLE_R];    // 12시 (전방)
+const D_POS = [A_POS[0] + CIRCLE_R, A_POS[1]];    // 3시 (우측)
+
+// 직진비행 목표 (E) — A에서 전방 50m
+const E_POS = [0, A_POS[1] - 50];
+
+// 폴대 높이
+const POLE_H = 3;           // 3m
+
+// 비행 고도
+const FLY_ALT = 5;          // 기준 고도 3~5m (스키드 기준)
+const TRI_HIGH = 11.5;      // 삼각비행 최고 고도
+const TRI_LOW = 3.5;        // 삼각비행 최저 고도
+
+// 콘 위치 (코스 경계 + 가이드)
+const CONE_POSITIONS = [
+  // 시험장 경계 (큰 사각)
+  [-17, -65], [17, -65], [-17, 10], [17, 10],
+  // 원형코스 가이드 (B, C, D 근처)
+  [B_POS[0], B_POS[1]], [C_POS[0], C_POS[1]], [D_POS[0], D_POS[1]],
+  // E 지점 가이드
+  [E_POS[0] - 2, E_POS[1]], [E_POS[0] + 2, E_POS[1]],
+  // 이착륙장 주변
+  [-3, 2], [3, 2],
+];
+
+// 조종자 위치 (P) — H에서 후방 15m
+const PILOT_POS = [0, 15];
+// 심사위원석 — 조종자 우측 후방
+const JUDGE_POS = [10, 18];
+
+// ════════════════════════════════════════════════════════
+//  공유 재질
+// ════════════════════════════════════════════════════════
+const M = {
+  grass:     new THREE.MeshLambertMaterial({ color: 0x5a8f4a }),
+  grassOut:  new THREE.MeshLambertMaterial({ color: 0x4a7c3e }),
+  concrete:  new THREE.MeshLambertMaterial({ color: 0xbbbbbb }),
+  white:     new THREE.MeshLambertMaterial({ color: 0xffffff }),
+  whiteDS:   new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
+  red:       new THREE.MeshLambertMaterial({ color: 0xdd3333 }),
+  redDS:     new THREE.MeshLambertMaterial({ color: 0xdd3333, side: THREE.DoubleSide }),
+  orangeDS:  new THREE.MeshLambertMaterial({ color: 0xe67e22, side: THREE.DoubleSide }),
+  yellow:    new THREE.MeshLambertMaterial({ color: 0xf0c030 }),
+  yellowDS:  new THREE.MeshLambertMaterial({ color: 0xf0c030, side: THREE.DoubleSide }),
+  orange:    new THREE.MeshLambertMaterial({ color: 0xe67e22 }),
+  metal:     new THREE.MeshLambertMaterial({ color: 0x999999 }),
+  darkGray:  new THREE.MeshLambertMaterial({ color: 0x555555 }),
+  brown:     new THREE.MeshLambertMaterial({ color: 0x8B6914 }),
+  tree:      new THREE.MeshLambertMaterial({ color: 0x2d8a4e }),
+  treeDark:  new THREE.MeshLambertMaterial({ color: 0x1e6b3a }),
+  wall:      new THREE.MeshLambertMaterial({ color: 0xd4c5a9 }),
+  roof:      new THREE.MeshLambertMaterial({ color: 0x8B4513 }),
+  asphalt:   new THREE.MeshLambertMaterial({ color: 0x444444 }),
+  blue:      new THREE.MeshLambertMaterial({ color: 0x3498db }),
+  skin:      new THREE.MeshLambertMaterial({ color: 0xf0c8a0 }),
+  pants:     new THREE.MeshLambertMaterial({ color: 0x2c3e50 }),
+  shirt:     new THREE.MeshLambertMaterial({ color: 0x34495e }),
+  vest:      new THREE.MeshLambertMaterial({ color: 0xf39c12 }),
+  hair:      new THREE.MeshLambertMaterial({ color: 0x222222 }),
+  fence:     new THREE.MeshLambertMaterial({ color: 0x999999, transparent: true, opacity: 0.5 }),
+};
+
+// ════════════════════════════════════════════════════════
+//  외곽 지면
+// ════════════════════════════════════════════════════════
+const outerG = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), M.grassOut);
+outerG.rotation.x = -Math.PI / 2; outerG.position.y = -0.02;
+outerG.receiveShadow = true;
+scene.add(outerG);
+
+// ════════════════════════════════════════════════════════
+//  시험장 바닥 (잔디)
+// ════════════════════════════════════════════════════════
+const fieldG = new THREE.Mesh(
+  new THREE.PlaneGeometry(FIELD_X, FIELD_Z),
+  M.grass
+);
+fieldG.rotation.x = -Math.PI / 2;
+fieldG.position.set(0, 0, -25); // 시험장 중심
+fieldG.receiveShadow = true;
+scene.add(fieldG);
+
+// ════════════════════════════════════════════════════════
+//  시험장 경계선 (흰색 라인)
+// ════════════════════════════════════════════════════════
+function addLine(pts, color = 0xffffff) {
+  const geo = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p[0], 0.02, p[1])));
+  scene.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color })));
+}
+const bx = 17.5, bz1 = -65, bz2 = 12;
+addLine([[-bx,bz1],[bx,bz1],[bx,bz2],[-bx,bz2],[-bx,bz1]]);
+
+// 안전구역 경계 (빨간 점선)
+const safeOff = 5;
+const safePts = [
+  new THREE.Vector3(-bx-safeOff, 0.02, bz1-safeOff),
+  new THREE.Vector3(bx+safeOff, 0.02, bz1-safeOff),
+  new THREE.Vector3(bx+safeOff, 0.02, bz2+safeOff),
+  new THREE.Vector3(-bx-safeOff, 0.02, bz2+safeOff),
+  new THREE.Vector3(-bx-safeOff, 0.02, bz1-safeOff),
+];
+const safeLine = new THREE.Line(
+  new THREE.BufferGeometry().setFromPoints(safePts),
+  new THREE.LineDashedMaterial({ color: 0xff3333, dashSize: 1, gapSize: 0.5 })
+);
+safeLine.computeLineDistances();
+scene.add(safeLine);
+
+// ════════════════════════════════════════════════════════
+//  이착륙장 H (2m × 2m 고무판, 흰색 마킹)
+// ════════════════════════════════════════════════════════
+function makePad(pos, label, size) {
+  const g = new THREE.Group();
+  g.position.set(pos[0], 0.01, pos[1]);
+  // 고무판 베이스
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(size, size), M.darkGray);
+  base.rotation.x = -Math.PI / 2; base.receiveShadow = true; g.add(base);
+  // 흰색 사각 테두리
+  addLine([
+    [pos[0]-size/2, pos[1]-size/2], [pos[0]+size/2, pos[1]-size/2],
+    [pos[0]+size/2, pos[1]+size/2], [pos[0]-size/2, pos[1]+size/2],
+    [pos[0]-size/2, pos[1]-size/2],
+  ]);
+  // 내부 원
+  const circle = new THREE.Mesh(new THREE.RingGeometry(size*0.35, size*0.38, 48), M.whiteDS);
+  circle.rotation.x = -Math.PI / 2; circle.position.y = 0.008; g.add(circle);
+  // 라벨 마킹
+  const lw = 0.1;
+  if (label === 'H') {
+    [[-0.25, 0], [0.25, 0]].forEach(([x]) => {
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(lw, 0.6), M.whiteDS);
+      bar.rotation.x = -Math.PI / 2; bar.position.set(x, 0.012, 0); g.add(bar);
+    });
+    const cross = new THREE.Mesh(new THREE.PlaneGeometry(0.4, lw), M.whiteDS);
+    cross.rotation.x = -Math.PI / 2; cross.position.y = 0.012; g.add(cross);
+  } else if (label === 'F') {
+    // F 마킹
+    const fVert = new THREE.Mesh(new THREE.PlaneGeometry(lw, 0.6), M.redDS);
+    fVert.rotation.x = -Math.PI / 2; fVert.position.set(-0.15, 0.012, 0); g.add(fVert);
+    const fTop = new THREE.Mesh(new THREE.PlaneGeometry(0.35, lw), M.redDS);
+    fTop.rotation.x = -Math.PI / 2; fTop.position.set(0.02, 0.012, -0.25); g.add(fTop);
+    const fMid = new THREE.Mesh(new THREE.PlaneGeometry(0.25, lw), M.redDS);
+    fMid.rotation.x = -Math.PI / 2; fMid.position.set(-0.02, 0.012, 0); g.add(fMid);
+  }
+  scene.add(g);
+}
+makePad(PAD_POS, 'H', PAD_SIZE);
+makePad(EPAD_POS, 'F', PAD_SIZE);  // 비상착륙장
+
+// ════════════════════════════════════════════════════════
+//  원형코스 포인트 A, B, C, D, E (라바콘 + 수술)
+// ════════════════════════════════════════════════════════
+// A 지점 마킹 (원 중심)
+const hoverG = new THREE.Group();
+hoverG.position.set(A_POS[0], 0.015, A_POS[1]);
+const hoverCircle = new THREE.Mesh(
+  new THREE.RingGeometry(0.8, 0.88, 48), M.yellowDS
+);
+hoverCircle.rotation.x = -Math.PI / 2; hoverG.add(hoverCircle);
+const crossMat = M.yellowDS;
+const crossH = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.06), crossMat);
+crossH.rotation.x = -Math.PI / 2; crossH.position.y = 0.003; hoverG.add(crossH);
+const crossV = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.6), crossMat);
+crossV.rotation.x = -Math.PI / 2; crossV.position.y = 0.003; hoverG.add(crossV);
+scene.add(hoverG);
+
+// 원형코스 바닥 마킹 (직경 15m)
+function addCircleLine(cx, cz, r, color, segments = 48) {
+  const pts = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    pts.push(new THREE.Vector3(cx + Math.cos(a) * r, 0.02, cz + Math.sin(a) * r));
+  }
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const ln = new THREE.Line(geo, new THREE.LineDashedMaterial({ color, dashSize: 0.3, gapSize: 0.15 }));
+  ln.computeLineDistances(); scene.add(ln);
+}
+// ── 가이드라인 그룹 (온오프용) ──────────────────────────
+const guideGroup = new THREE.Group();
+scene.add(guideGroup);
+
+// 원형코스 바닥
+{
+  const pts = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    pts.push(new THREE.Vector3(A_POS[0] + Math.cos(a) * CIRCLE_R, 0.02, A_POS[1] + Math.sin(a) * CIRCLE_R));
+  }
+  const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineDashedMaterial({ color: 0xdddddd, dashSize: 0.3, gapSize: 0.15 }));
+  ln.computeLineDistances(); guideGroup.add(ln);
+}
+
+// E 지점 마킹
+{
+  const mkLine = (pts, c) => {
+    const geo = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p[0], 0.02, p[1])));
+    guideGroup.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: c })));
+  };
+  mkLine([[E_POS[0]-1, E_POS[1]], [E_POS[0]+1, E_POS[1]]], 0xf0c030);
+  mkLine([[E_POS[0], E_POS[1]-1], [E_POS[0], E_POS[1]+1]], 0xf0c030);
+}
+
+// 삼각비행 경로: D(우측콘)→A상공(대각상승11.5m)→B(좌측콘, 대각하강3.5m)
+{
+  const triPts = [
+    new THREE.Vector3(D_POS[0], FLY_ALT, D_POS[1]),        // 우측콘 (5m)
+    new THREE.Vector3(A_POS[0], TRI_HIGH, A_POS[1]),        // A상공 정점 (11.5m)
+    new THREE.Vector3(B_POS[0], TRI_LOW, B_POS[1]),         // 좌측콘 (3.5m)
+  ];
+  const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(triPts),
+    new THREE.LineDashedMaterial({ color: 0xff8800, dashSize: 0.3, gapSize: 0.15 }));
+  ln.computeLineDistances(); guideGroup.add(ln);
+}
+
+// ════════════════════════════════════════════════════════
+//  폴대 (파일론, 높이 3m, 깃발 + 빨간/파란 상단)
+// ════════════════════════════════════════════════════════
+function makePole(x, z, color) {
+  const g = new THREE.Group();
+  // 받침대
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 0.1, 12), M.darkGray);
+  base.position.y = 0.05; base.castShadow = true; g.add(base);
+  // 기둥 (하얀/색 줄무늬)
+  for (let i = 0; i < 6; i++) {
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.035, POLE_H / 6, 8),
+      i % 2 === 0 ? M.white : new THREE.MeshLambertMaterial({ color })
+    );
+    seg.position.y = 0.1 + POLE_H / 12 + i * (POLE_H / 6);
+    seg.castShadow = true; g.add(seg);
+  }
+  // 상단 구체
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshLambertMaterial({ color }));
+  ball.position.y = POLE_H + 0.15; ball.castShadow = true; g.add(ball);
+  g.position.set(x, 0, z);
+  return g;
+}
+// 좌측콘, 호버링콘, 우측콘
+scene.add(makePole(B_POS[0], B_POS[1], 0xdd3333));  // 좌측콘 (빨강)
+scene.add(makePole(A_POS[0], A_POS[1], 0xf0c030));  // 호버링콘 (노랑)
+scene.add(makePole(D_POS[0], D_POS[1], 0x2980b9));  // 우측콘 (파랑)
+scene.add(makePole(C_POS[0], C_POS[1], 0x888888));  // 전방콘
+scene.add(makePole(E_POS[0], E_POS[1], 0x27ae60));  // 직진목표 (초록)
+
+// ════════════════════════════════════════════════════════
+//  콘 (라바콘, 주황+흰 줄무늬)
+// ════════════════════════════════════════════════════════
+function makeCone(x, z) {
+  const g = new THREE.Group();
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.45, 8), M.orange);
+  cone.position.y = 0.225; cone.castShadow = true; g.add(cone);
+  // 흰 줄무늬 2개
+  [0.12, 0.28].forEach(y => {
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.04, 8), M.white);
+    stripe.position.y = y; g.add(stripe);
+  });
+  // 받침 사각
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.02, 0.3), M.orange);
+  base.position.y = 0.01; g.add(base);
+  g.position.set(x, 0, z);
+  return g;
+}
+CONE_POSITIONS.forEach(([x, z]) => scene.add(makeCone(x, z)));
+
+// ════════════════════════════════════════════════════════
+//  비행 경로 (실기시험 과목 순서)
+// ════════════════════════════════════════════════════════
+// 과목 1,2: H → A (이륙 + 전진)
+function makeDashedPath(points, color) {
+  const geo = new THREE.BufferGeometry().setFromPoints(points.map(p => new THREE.Vector3(...p)));
+  const line = new THREE.Line(geo, new THREE.LineDashedMaterial({ color, dashSize: 0.3, gapSize: 0.15 }));
+  line.computeLineDistances(); guideGroup.add(line);
+}
+
+// 이륙→A 경로
+makeDashedPath([[0, 0.5, 0], [0, FLY_ALT, 0], [A_POS[0], FLY_ALT, A_POS[1]]], 0x00ccff);
+// A → E 직진비행
+makeDashedPath([[A_POS[0], FLY_ALT, A_POS[1]], [E_POS[0], FLY_ALT, E_POS[1]]], 0x00ccff);
+
+// 원주비행 (공중)
+{
+  const pts = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    pts.push(new THREE.Vector3(A_POS[0] + Math.cos(a) * CIRCLE_R, FLY_ALT, A_POS[1] + Math.sin(a) * CIRCLE_R));
+  }
+  const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.4, gapSize: 0.2 }));
+  ln.computeLineDistances(); guideGroup.add(ln);
+}
+
+// ════════════════════════════════════════════════════════
+//  과목 번호 표시 (바닥 마킹)
+// ════════════════════════════════════════════════════════
+function addLabel(text, x, z, color = 0xffffff, size = 0.4) {
+  // 간단한 사각형 + 숫자 표현
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(size * 1.5, size * 1.2), new THREE.MeshLambertMaterial({ color: 0x333333, side: THREE.DoubleSide }));
+  bg.rotation.x = -Math.PI / 2; bg.position.set(x, 0.015, z);
+  scene.add(bg);
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(size * 1.1, size * 0.8), new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+  label.rotation.x = -Math.PI / 2; label.position.set(x, 0.018, z);
+  scene.add(label);
+}
+addLabel('H', PAD_POS[0] + 2, PAD_POS[1], 0xffffff);
+addLabel('F', EPAD_POS[0] - 2, EPAD_POS[1], 0xdd3333);
+addLabel('호', A_POS[0] + 1.8, A_POS[1], 0xf0c030);          // 호버링콘
+addLabel('좌', B_POS[0] - 1.8, B_POS[1], 0xdd3333);          // 좌측콘
+addLabel('전', C_POS[0] + 1.8, C_POS[1], 0x888888);          // 전방콘
+addLabel('우', D_POS[0] + 1.8, D_POS[1], 0x2980b9);          // 우측콘
+addLabel('E', E_POS[0] + 1.5, E_POS[1], 0x27ae60);
+
+// ════════════════════════════════════════════════════════
+//  울타리 (시험장 외곽 안전펜스)
+// ════════════════════════════════════════════════════════
+function addFence(x1, z1, x2, z2) {
+  const dx = x2 - x1, dz = z2 - z1;
+  const len = Math.sqrt(dx * dx + dz * dz);
+  const angle = Math.atan2(dx, dz);
+  const numPosts = Math.ceil(len / 2.5);
+  for (let i = 0; i <= numPosts; i++) {
+    const t = i / numPosts;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.3, 6), M.metal);
+    post.position.set(x1 + dx * t, 0.65, z1 + dz * t);
+    post.castShadow = true; scene.add(post);
+  }
+  // 상/하단 와이어
+  [0.4, 0.8, 1.15].forEach(h => {
+    const wire = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(x1, h, z1), new THREE.Vector3(x2, h, z2)
+      ]),
+      new THREE.LineBasicMaterial({ color: 0xaaaaaa })
+    );
+    scene.add(wire);
+  });
+}
+const fx = bx + safeOff, fz1 = bz1 - safeOff, fz2 = bz2 + safeOff;
+addFence(-fx, fz1, fx, fz1);
+addFence(fx, fz1, fx, fz2);
+addFence(fx, fz2, -fx, fz2);
+addFence(-fx, fz2, -fx, fz1);
+
+// ════════════════════════════════════════════════════════
+//  풍향계 (윈드삭)
+// ════════════════════════════════════════════════════════
+const wsG = new THREE.Group();
+const wsPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 4, 6), M.metal);
+wsPole.position.y = 2; wsG.add(wsPole);
+// 삭 (원뿔형 + 줄무늬)
+for (let i = 0; i < 5; i++) {
+  const r = 0.15 - i * 0.02;
+  const seg = new THREE.Mesh(
+    new THREE.CylinderGeometry(r - 0.02, r, 0.12, 8),
+    i % 2 === 0 ? M.orange : M.white
+  );
+  seg.rotation.z = -Math.PI / 2;
+  seg.position.set(0.15 + i * 0.12, 3.8, 0);
+  wsG.add(seg);
+}
+wsG.position.set(20, 0, -60);
+scene.add(wsG);
+
+// ════════════════════════════════════════════════════════
+//  사람 (조종자, 심사위원)
+// ════════════════════════════════════════════════════════
+function makePerson(x, z, rotY, vestColor) {
+  const g = new THREE.Group();
+  // 다리
+  const legGeo = new THREE.BoxGeometry(0.15, 0.5, 0.15);
+  const legL = new THREE.Mesh(legGeo, M.pants); legL.position.set(-0.1, 0.25, 0); g.add(legL);
+  const legR = new THREE.Mesh(legGeo, M.pants); legR.position.set(0.1, 0.25, 0); g.add(legR);
+  // 몸통
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.45, 0.2), M.shirt);
+  body.position.y = 0.72; g.add(body);
+  // 조끼
+  if (vestColor) {
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.4, 0.22),
+      new THREE.MeshLambertMaterial({ color: vestColor }));
+    vest.position.y = 0.72; g.add(vest);
+  }
+  // 머리
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), M.skin);
+  head.position.y = 1.07; g.add(head);
+  // 머리카락
+  const hairMesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), M.hair);
+  hairMesh.position.y = 1.1; hairMesh.scale.set(1, 0.6, 1); g.add(hairMesh);
+  // 팔
+  const armGeo = new THREE.BoxGeometry(0.1, 0.45, 0.1);
+  const armL = new THREE.Mesh(armGeo, M.skin); armL.position.set(-0.25, 0.65, 0); g.add(armL);
+  const armR = new THREE.Mesh(armGeo, M.skin); armR.position.set(0.25, 0.65, 0); g.add(armR);
+
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+  g.castShadow = true;
+  return g;
+}
+
+// 조종자 (노란 조끼, 이착륙장 뒤 3m)
+const pilot = makePerson(PILOT_POS[0], PILOT_POS[1], 0, 0xf39c12);
+scene.add(pilot);
+// 조종자 손에 송신기
+const txBox = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.08), M.darkGray);
+txBox.position.set(0, 0.75, -0.15);
+pilot.add(txBox);
+
+// 심사위원 2명
+scene.add(makePerson(JUDGE_POS[0], JUDGE_POS[1], Math.PI / 4, 0x2980b9));
+scene.add(makePerson(JUDGE_POS[0] + 1.5, JUDGE_POS[1], Math.PI / 4, 0x2980b9));
+
+// 심사위원 테이블
+const jTable = new THREE.Mesh(new THREE.BoxGeometry(2, 0.05, 0.8), M.brown);
+jTable.position.set(JUDGE_POS[0] + 0.75, 0.75, JUDGE_POS[1] + 1); scene.add(jTable);
+const jTableLeg1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.75, 0.05), M.metal);
+jTableLeg1.position.set(JUDGE_POS[0] - 0.2, 0.375, JUDGE_POS[1] + 1); scene.add(jTableLeg1);
+const jTableLeg2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.75, 0.05), M.metal);
+jTableLeg2.position.set(JUDGE_POS[0] + 1.7, 0.375, JUDGE_POS[1] + 1); scene.add(jTableLeg2);
+
+// 의자
+function makeChair(x, z, rotY) {
+  const g = new THREE.Group();
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.03, 0.4), M.darkGray);
+  seat.position.y = 0.45; g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.03), M.darkGray);
+  back.position.set(0, 0.6, -0.18); g.add(back);
+  const legGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.45, 4);
+  [[-0.17,-0.17],[0.17,-0.17],[-0.17,0.17],[0.17,0.17]].forEach(([lx,lz]) => {
+    const leg = new THREE.Mesh(legGeo, M.metal); leg.position.set(lx, 0.225, lz); g.add(leg);
+  });
+  g.position.set(x, 0, z); g.rotation.y = rotY;
+  return g;
+}
+scene.add(makeChair(JUDGE_POS[0], JUDGE_POS[1] + 1.8, Math.PI));
+scene.add(makeChair(JUDGE_POS[0] + 1.5, JUDGE_POS[1] + 1.8, Math.PI));
+
+// 대기 응시자 (관람석 뒤)
+// 대기 응시자 — 안전선 밖 (비행구역에서 20m 이상)
+scene.add(makePerson(-20, 28, -Math.PI / 6, null));
+scene.add(makePerson(-18, 29, -Math.PI / 4, null));
+scene.add(makePerson(-16, 28, -Math.PI / 5, null));
+
+// 대기석 벤치
+function makeBench(x, z, rotY = 0) {
+  const g = new THREE.Group();
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.35), M.brown);
+  seat.position.y = 0.45; g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 0.04), M.brown);
+  back.position.set(0, 0.65, -0.15); g.add(back);
+  [[-0.6,0],[0.6,0]].forEach(([lx]) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.45, 0.3), M.metal);
+    leg.position.set(lx, 0.22, 0); g.add(leg);
+  });
+  g.position.set(x, 0, z); g.rotation.y = rotY;
+  return g;
+}
+scene.add(makeBench(-20, 30, 0));
+scene.add(makeBench(-16, 30, 0));
+
+// ════════════════════════════════════════════════════════
+//  건물 (교육동, 관제실)
+// ════════════════════════════════════════════════════════
+function makeBuilding(x, z, w, d, h, rotY = 0) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M.wall);
+  body.position.y = h / 2; body.castShadow = true; body.receiveShadow = true; g.add(body);
+  const roofM = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.15, d + 0.4), M.roof);
+  roofM.position.y = h + 0.07; g.add(roofM);
+  // 창문
+  const winMat = new THREE.MeshLambertMaterial({ color: 0x88bbdd });
+  const nWin = Math.floor(w / 1.8);
+  for (let i = 0; i < nWin; i++) {
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.5), winMat);
+    win.position.set(-w / 2 + 1 + i * 1.8, h * 0.6, d / 2 + 0.01); g.add(win);
+  }
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.5), M.darkGray);
+  door.position.set(0, 0.75, d / 2 + 0.01); g.add(door);
+  g.position.set(x, 0, z); g.rotation.y = rotY;
+  return g;
+}
+scene.add(makeBuilding(-30, 20, 8, 5, 4));    // 교육동
+scene.add(makeBuilding(30, 22, 5, 4, 3.5));  // 관제실
+
+// ════════════════════════════════════════════════════════
+//  주차장 + 차량
+// ════════════════════════════════════════════════════════
+const parkingM = new THREE.Mesh(new THREE.PlaneGeometry(10, 8), M.asphalt);
+parkingM.rotation.x = -Math.PI / 2; parkingM.position.set(30, 0.005, 12);
+parkingM.receiveShadow = true; scene.add(parkingM);
+for (let i = 0; i < 5; i++) {
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 3), M.white);
+  line.rotation.x = -Math.PI / 2; line.position.set(26 + i * 2, 0.01, 12);
+  scene.add(line);
+}
+
+function makeCar(x, z, color) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2, 0.5, 1), new THREE.MeshLambertMaterial({ color }));
+  body.position.y = 0.4; g.add(body);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1, 0.4, 0.9), new THREE.MeshLambertMaterial({ color: 0x88ccee }));
+  cabin.position.set(-0.15, 0.75, 0); g.add(cabin);
+  const wheelGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.08, 8);
+  const wheelMat = M.darkGray;
+  [[-0.6,0.15,0.5],[0.6,0.15,0.5],[-0.6,0.15,-0.5],[0.6,0.15,-0.5]].forEach(([wx,wy,wz]) => {
+    const w = new THREE.Mesh(wheelGeo, wheelMat); w.rotation.x = Math.PI / 2;
+    w.position.set(wx, wy, wz); g.add(w);
+  });
+  g.position.set(x, 0, z);
+  return g;
+}
+scene.add(makeCar(27, 11, 0x333333));
+scene.add(makeCar(29, 12, 0xcc2222));
+scene.add(makeCar(31, 11.5, 0xeeeeee));
+scene.add(makeCar(33, 12.3, 0x2266aa));
+
+// ════════════════════════════════════════════════════════
+//  나무
+// ════════════════════════════════════════════════════════
+function makeTree(x, z) {
+  const h = 2.5 + Math.random() * 2;
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, h * 0.4, 6), M.brown);
+  trunk.position.y = h * 0.2; trunk.castShadow = true; g.add(trunk);
+  const c1 = new THREE.Mesh(new THREE.SphereGeometry(h * 0.3, 8, 6), M.tree);
+  c1.position.y = h * 0.55; c1.castShadow = true; g.add(c1);
+  const c2 = new THREE.Mesh(new THREE.SphereGeometry(h * 0.25, 8, 6), M.treeDark);
+  c2.position.y = h * 0.75; g.add(c2);
+  g.position.set(x, 0, z);
+  return g;
+}
+[
+  [-30,5],[-28,15],[-32,-10],[-27,-20],[-35,-30],[-30,-45],[-33,20],
+  [30,5],[32,-10],[28,-25],[35,-35],[30,15],[33,-50],
+  [-15,25],[0,28],[15,25],[20,22],[-20,26],
+  [-15,-75],[0,-78],[15,-75],[8,-80],[-8,-77],
+  [-35,-60],[35,-60],[-35,0],[35,0],
+].forEach(([x,z]) => scene.add(makeTree(x, z)));
+
+// ════════════════════════════════════════════════════════
+//  DRONE (교육용 450mm급 쿼드콥터)
+// ════════════════════════════════════════════════════════
+const drone = new THREE.Group();
+
+// 재질
+const dMat = {
+  frame:   new THREE.MeshLambertMaterial({ color: 0x1a1a1a }),
+  plate:   new THREE.MeshLambertMaterial({ color: 0x2c2c2c }),
+  armFR:   new THREE.MeshLambertMaterial({ color: 0xcc2222 }), // 전방 빨강
+  armFL:   new THREE.MeshLambertMaterial({ color: 0xcc2222 }),
+  armBR:   new THREE.MeshLambertMaterial({ color: 0x222222 }), // 후방 검정
+  armBL:   new THREE.MeshLambertMaterial({ color: 0x222222 }),
+  motor:   new THREE.MeshLambertMaterial({ color: 0x555555, metalness: 0.5 }),
+  motorTop: new THREE.MeshLambertMaterial({ color: 0x333333 }),
+  propCW:  new THREE.MeshLambertMaterial({ color: 0x111111, transparent: true, opacity: 0.7 }),
+  propCCW: new THREE.MeshLambertMaterial({ color: 0x333333, transparent: true, opacity: 0.7 }),
+  battery: new THREE.MeshLambertMaterial({ color: 0x2255aa }),
+  camera:  new THREE.MeshLambertMaterial({ color: 0x222222 }),
+  lens:    new THREE.MeshLambertMaterial({ color: 0x112244 }),
+  pcb:     new THREE.MeshLambertMaterial({ color: 0x225522 }),
+  wire:    new THREE.MeshLambertMaterial({ color: 0x882222 }),
+  gps:     new THREE.MeshLambertMaterial({ color: 0xdddddd }),
+  gear:    new THREE.MeshLambertMaterial({ color: 0x444444 }),
+  rubber:  new THREE.MeshLambertMaterial({ color: 0x222222 }),
+  guard:   new THREE.MeshLambertMaterial({ color: 0x333333, transparent: true, opacity: 0.4 }),
+};
+
+// ── 센터 플레이트 (상하 2장) ───────────────
+const topPlate = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.012, 0.22), dMat.plate);
+topPlate.position.y = 0.04; topPlate.castShadow = true; drone.add(topPlate);
+const btmPlate = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.012, 0.22), dMat.plate);
+btmPlate.position.y = -0.01; btmPlate.castShadow = true; drone.add(btmPlate);
+// 스페이서 (상하 플레이트 연결)
+[[-0.08,0,-0.08],[0.08,0,-0.08],[-0.08,0,0.08],[0.08,0,0.08]].forEach(([x,,z]) => {
+  const spacer = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.04, 6), dMat.motor);
+  spacer.position.set(x, 0.015, z); drone.add(spacer);
+});
+
+// ── FC/ESC 기판 (상판 위) ───────────────────
+const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.008, 0.12), dMat.pcb);
+pcb.position.y = 0.05; drone.add(pcb);
+
+// ── GPS 마운트 (폴대 + 원형) ────────────────
+const gpsPole = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.1, 4), dMat.gear);
+gpsPole.position.set(0, 0.1, -0.04); drone.add(gpsPole);
+const gpsDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.008, 12), dMat.gps);
+gpsDisk.position.set(0, 0.155, -0.04); drone.add(gpsDisk);
+
+// ── 배터리 (하판 아래) ──────────────────────
+const battery = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.06), dMat.battery);
+battery.position.y = -0.04; battery.castShadow = true; drone.add(battery);
+// 배터리 라벨
+const batLabel = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.015),
+  new THREE.MeshBasicMaterial({ color: 0xffcc00, side: THREE.DoubleSide }));
+batLabel.position.set(0, -0.04, 0.031); drone.add(batLabel);
+// 배터리 밴드
+const batBand = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.035, 0.065), dMat.wire);
+batBand.position.set(-0.03, -0.04, 0); drone.add(batBand);
+const batBand2 = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.035, 0.065), dMat.wire);
+batBand2.position.set(0.03, -0.04, 0); drone.add(batBand2);
+
+// ── 암 (4개, 전방=빨강, 후방=검정) ──────────
+const armLen = 0.32, armW = 0.025, armH = 0.015;
+const armData = [
+  { angle: -Math.PI/4,  mat: dMat.armFR, mx: 0.4, mz: -0.4 },  // 전방우
+  { angle: -3*Math.PI/4, mat: dMat.armFL, mx: -0.4, mz: -0.4 }, // 전방좌
+  { angle: Math.PI/4,   mat: dMat.armBR, mx: 0.4, mz: 0.4 },   // 후방우
+  { angle: 3*Math.PI/4, mat: dMat.armBL, mx: -0.4, mz: 0.4 },  // 후방좌
+];
+const motorEndPos = []; // 모터 위치 저장
+armData.forEach(({ angle, mat }) => {
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, armH, armW), mat);
+  arm.position.y = 0.0;
+  arm.rotation.y = angle;
+  arm.castShadow = true;
+  drone.add(arm);
+  // 암 끝 위치 계산
+  const ex = Math.sin(-angle) * armLen * 0.5;
+  const ez = Math.cos(-angle) * armLen * 0.5;
+  motorEndPos.push({ x: ex, z: ez, mat, angle });
+});
+
+// ── 모터 + 프로펠러 ─────────────────────────
+const props = [];
+motorEndPos.forEach(({ x, z }, i) => {
+  // 모터 하우징
+  const motorBase = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, 0.025, 10), dMat.motor);
+  motorBase.position.set(x, 0.015, z); motorBase.castShadow = true; drone.add(motorBase);
+  // 모터 상단 (벨 모터)
+  const motorBell = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 0.015, 10), dMat.motorTop);
+  motorBell.position.set(x, 0.03, z); drone.add(motorBell);
+  // 프로펠러 허브
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.008, 8),
+    i < 2 ? dMat.propCW : dMat.propCCW);
+  hub.position.set(x, 0.04, z); drone.add(hub);
+  // 프로펠러 블레이드 (2엽, 얇은 타원형)
+  const propGroup = new THREE.Group();
+  propGroup.position.set(x, 0.042, z);
+  const bladeMat = i < 2 ? dMat.propCW : dMat.propCCW;
+  for (let b = 0; b < 2; b++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.004, 0.02), bladeMat);
+    blade.rotation.y = b * Math.PI;
+    // 블레이드 약간 트위스트 (피치)
+    blade.rotation.z = 0.05;
+    propGroup.add(blade);
+    // 블레이드 팁 (둥근 끝)
+    [-1, 1].forEach(side => {
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.01, 4, 4), bladeMat);
+      tip.position.set(side * 0.14, 0, 0);
+      tip.scale.set(1, 0.3, 1.5);
+      blade.add(tip);
+    });
+  }
+  drone.add(propGroup);
+  props.push(propGroup);
+
+  // 프로펠러 가드 (링)
+  const guardGeo = new THREE.TorusGeometry(0.15, 0.004, 6, 24);
+  const guard = new THREE.Mesh(guardGeo, dMat.guard);
+  guard.position.set(x, 0.035, z);
+  guard.rotation.x = Math.PI / 2;
+  drone.add(guard);
+});
+
+// ── 랜딩기어 (T자형, 전후 2세트) ────────────
+// 랜딩 스키드 (좌/우 2세트)
+function makeSkid(x) {
+  const g = new THREE.Group();
+  // 스키드 바 (전후로 길게)
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.4), dMat.gear);
+  bar.position.y = -0.15; g.add(bar);
+  // 수직 기둥 2개 (전방, 후방)
+  [-0.12, 0.12].forEach(z => {
+    const vert = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.1, 6), dMat.gear);
+    vert.position.set(0, -0.1, z); g.add(vert);
+    // 경사 연결봉 (바디→스키드)
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.005, 0.06), dMat.gear);
+    strut.position.set(0, -0.06, z * 1.3);
+    strut.rotation.x = z > 0 ? 0.4 : -0.4;
+    g.add(strut);
+  });
+  // 고무 발 (스키드 앞뒤 끝)
+  [-0.2, 0.2].forEach(z => {
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 4), dMat.rubber);
+    foot.position.set(0, -0.155, z); foot.scale.y = 0.4; g.add(foot);
+  });
+  g.position.set(x, 0, 0);
+  return g;
+}
+drone.add(makeSkid(-0.12));
+drone.add(makeSkid(0.12));
+
+// ── 카메라/짐벌 (전방 하부) ─────────────────
+const camMount = new THREE.Group();
+// 짐벌 브라켓
+const gimbal = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.03), dMat.gear);
+camMount.add(gimbal);
+// 카메라 본체
+const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.02, 0.025), dMat.camera);
+camBody.position.z = -0.01; camMount.add(camBody);
+// 렌즈
+const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.012, 8), dMat.lens);
+lens.rotation.x = Math.PI / 2; lens.position.set(0, 0, -0.025); camMount.add(lens);
+// 렌즈 유리
+const lensGlass = new THREE.Mesh(new THREE.CircleGeometry(0.007, 8),
+  new THREE.MeshBasicMaterial({ color: 0x334466 }));
+lensGlass.position.set(0, 0, -0.032); camMount.add(lensGlass);
+camMount.position.set(0, -0.03, -0.1);
+drone.add(camMount);
+
+// ── LED (전방 녹색 2개, 후방 빨강 2개) ──────
+const ledGeo = new THREE.SphereGeometry(0.006, 6, 4);
+const ledGreenMat = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+const ledRedMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+const ledFL = new THREE.Mesh(ledGeo, ledGreenMat); ledFL.position.set(-0.12, -0.01, -0.12); drone.add(ledFL);
+const ledFR = new THREE.Mesh(ledGeo, ledGreenMat); ledFR.position.set(0.12, -0.01, -0.12); drone.add(ledFR);
+const ledBL = new THREE.Mesh(ledGeo, ledRedMat); ledBL.position.set(-0.12, -0.01, 0.12); drone.add(ledBL);
+const ledBR = new THREE.Mesh(ledGeo, ledRedMat); ledBR.position.set(0.12, -0.01, 0.12); drone.add(ledBR);
+const ledGreen = ledFL; // 깜빡임용 참조
+
+// ── 안테나 ──────────────────────────────────
+const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.06, 4), dMat.frame);
+antenna.position.set(0.05, 0.07, 0.04); drone.add(antenna);
+const antennaTop = new THREE.Mesh(new THREE.SphereGeometry(0.005, 4, 4), dMat.frame);
+antennaTop.position.set(0.05, 0.1, 0.04); drone.add(antennaTop);
+
+// ── 전선 디테일 (암 위) ─────────────────────
+motorEndPos.forEach(({ x, z }) => {
+  const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 0.2, 3), dMat.wire);
+  wire.position.set(x * 0.5, 0.008, z * 0.5);
+  wire.rotation.y = Math.atan2(x, z);
+  wire.rotation.z = Math.PI / 2;
+  drone.add(wire);
+});
+
+// 드론 그림자
+const shadowPlane = new THREE.Mesh(
+  new THREE.CircleGeometry(0.35, 16),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2 })
+);
+shadowPlane.rotation.x = -Math.PI / 2;
+scene.add(shadowPlane);
+
+drone.scale.set(1.2, 1.2, 1.2);  // 대각선 ~45cm
+drone.position.set(0, 0.1, 0);
+scene.add(drone);
+
+// ════════════════════════════════════════════════════════
+//  PHYSICS
+// ════════════════════════════════════════════════════════
+const state = {
+  pos: new THREE.Vector3(0, 0.1, 0),
+  vel: new THREE.Vector3(),
+  rot: new THREE.Euler(0, 0, 0, 'YXZ'),
+  angVel: new THREE.Vector3(),
+  targetAlt: 0.1,
+  grounded: true,
+  holdPos: new THREE.Vector3(0, 0.1, 0),
+};
+
+const GRAVITY = 9.81, MASS = 1.5, HOVER = MASS * GRAVITY, MAX_THRUST = HOVER * 2;
+const MAX_TILT = Math.PI / 6, MAX_YAW_RATE = Math.PI / 3;
+
+// ── 비행 모드 ───────────────────────────────────────────
+// GPS: 입력 없으면 위치+고도 고정 (높은 댐핑, 수평 PID 보정)
+// ATTI: 자세만 안정, 위치 보정 없음 (낮은 댐핑, 드리프트 발생)
+const FLIGHT_MODES = ['GPS', 'ATTI'];
+let flightModeIdx = 0;
+
+const MODE_PARAMS = {
+  GPS:  { linDamp: 0.8,  angDamp: 1.0, posHold: true,  altKp: 8,  altKi: 1.5, altKd: 4 },
+  ATTI: { linDamp: 0.1,  angDamp: 0.7, posHold: false, altKp: 5,  altKi: 0.5, altKd: 3 },
+};
+
+function createPID(kp,ki,kd) { return {kp,ki,kd,integral:0,prevErr:0}; }
+function pidStep(p,sp,m,dt) {
+  const e = sp - m;
+  p.integral = Math.max(-10, Math.min(10, p.integral + e * dt));
+  const d = dt > 0 ? (e - p.prevErr) / dt : 0;
+  p.prevErr = e;
+  return p.kp * e + p.ki * p.integral + p.kd * d;
+}
+const pidP = createPID(10,0.8,5), pidR = createPID(10,0.8,5);
+const pidY = createPID(4,0.2,1.5), pidA = createPID(8,1.5,4);
+// GPS 수평 위치 고정용 PID
+const pidPosX = createPID(3.0,0.3,2.0), pidPosZ = createPID(3.0,0.3,2.0);
+
+// 바람 시뮬레이션 (ATTI에서 드리프트 유발)
+let windX = 0, windZ = 0, windTimer = 0;
+
+// ════════════════════════════════════════════════════════
+//  INPUT
+// ════════════════════════════════════════════════════════
+const keys = new Set();
+const CAM_MODES = ['FREE','PILOT','CHASE','SIDE','FPV'];
+let camIdx = 0;
+
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  keys.add(k);
+  if (k === 'v') { camIdx = (camIdx + 1) % CAM_MODES.length; orbit.enabled = CAM_MODES[camIdx] === 'FREE'; }
+  if (k === 'g') {
+    flightModeIdx = (flightModeIdx + 1) % FLIGHT_MODES.length;
+    // 모드 전환 시 현재 상태를 기준점으로 완전 리셋
+    state.holdPos = state.pos.clone();
+    state.targetAlt = state.pos.y;
+    state.vel.set(0, 0, 0);        // 속도 제거
+    state.angVel.set(0, 0, 0);     // 각속도 제거
+    state.rot.x = 0; state.rot.z = 0; // 수평 복원 (yaw 유지)
+    // 모든 PID 초기화
+    [pidP,pidR,pidY,pidA,pidPosX,pidPosZ].forEach(p => { p.integral=0; p.prevErr=0; });
+    const mp = MODE_PARAMS[FLIGHT_MODES[flightModeIdx]];
+    pidA.kp = mp.altKp; pidA.ki = mp.altKi; pidA.kd = mp.altKd;
+  }
+  if (k === 'r') resetDrone();
+  if (k === 'h') { guidesVisible = !guidesVisible; guideGroup.visible = guidesVisible; }
+});
+window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+
+function resetDrone() {
+  state.pos.set(0, 0.1, 0); state.vel.set(0,0,0);
+  state.rot.set(0,0,0); state.angVel.set(0,0,0);
+  state.targetAlt = 0.1; state.grounded = true;
+  state.holdPos.set(0, 0.1, 0);
+  [pidP,pidR,pidY,pidA,pidPosX,pidPosZ].forEach(p => { p.integral=0; p.prevErr=0; });
+}
+
+// ── 모터 사운드 (Web Audio API) ─────────────────────────
+let audioCtx = null, motorOsc = null, motorGain = null, motorStarted = false;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  // 모터 기본음 (저주파 노이즈 + 톤)
+  motorOsc = audioCtx.createOscillator();
+  motorOsc.type = 'sawtooth';
+  motorOsc.frequency.value = 80;
+
+  // 두번째 오실레이터 (고주파 프로펠러 소리)
+  const propOsc = audioCtx.createOscillator();
+  propOsc.type = 'triangle';
+  propOsc.frequency.value = 200;
+
+  // 볼륨
+  motorGain = audioCtx.createGain();
+  motorGain.gain.value = 0;
+
+  // 로패스 필터 (부드러운 모터음)
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 400;
+
+  motorOsc.connect(filter);
+  propOsc.connect(filter);
+  filter.connect(motorGain);
+  motorGain.connect(audioCtx.destination);
+
+  motorOsc.start();
+  propOsc.start();
+
+  // propOsc를 motorOsc에 연동
+  motorOsc._propOsc = propOsc;
+  motorStarted = true;
+}
+
+function updateAudio(thrust, grounded, dronePos, camPos) {
+  if (!motorStarted) return;
+  const flying = !grounded || thrust > 0.2;
+  const baseVol = flying ? Math.min(0.2, thrust * 0.15 + 0.04) : 0;
+
+  // 카메라↔드론 거리에 따른 감쇠 (가까우면 크게, 멀면 작게)
+  const dist = camPos.distanceTo(dronePos);
+  const distAtten = Math.max(0.02, 1.0 / (1.0 + dist * 0.08)); // 거리 감쇠
+  const targetVol = baseVol * distAtten;
+
+  motorGain.gain.value += (targetVol - motorGain.gain.value) * 0.1;
+
+  // RPM에 따라 주파수 변화
+  const baseFreq = 60 + thrust * 120;
+  motorOsc.frequency.value += (baseFreq - motorOsc.frequency.value) * 0.1;
+  motorOsc._propOsc.frequency.value += ((baseFreq * 2.5) - motorOsc._propOsc.frequency.value) * 0.1;
+}
+
+// 첫 사용자 인터랙션에서 오디오 활성화 (브라우저 정책)
+function tryInitAudio() {
+  initAudio();
+  window.removeEventListener('click', tryInitAudio);
+  window.removeEventListener('touchstart', tryInitAudio);
+  window.removeEventListener('keydown', tryInitAudio);
+}
+window.addEventListener('click', tryInitAudio);
+window.addEventListener('touchstart', tryInitAudio);
+window.addEventListener('keydown', tryInitAudio);
+
+// ── 가이드라인 온오프 ───────────────────────────────────
+let guidesVisible = true;
+
+// ── 모바일 조이스틱 ─────────────────────────────────────
+const isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const touchInput = { throttle: 0, yaw: 0, pitch: 0, roll: 0 };
+
+if (isMobile) {
+  document.querySelectorAll('.joystick-zone').forEach(el => el.style.display = 'block');
+  document.getElementById('mobile-btns').classList.add('show');
+  // Free 카메라 모바일에서도 동작하도록
+  orbit.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+
+  function setupJoystick(zoneId, knobId, onMove) {
+    const zone = document.getElementById(zoneId);
+    const knob = document.getElementById(knobId);
+    let activeId = null;
+    const maxR = 45; // 최대 이동 반경 px
+
+    zone.addEventListener('touchstart', e => {
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      activeId = t.identifier;
+    }, { passive: false });
+
+    zone.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier !== activeId) continue;
+        const rect = zone.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        let dx = t.clientX - cx;
+        let dy = t.clientY - cy;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > maxR) { dx = dx / dist * maxR; dy = dy / dist * maxR; }
+        knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+        onMove(dx / maxR, -dy / maxR); // x: -1~1, y: -1~1 (up=+)
+      }
+    }, { passive: false });
+
+    const endTouch = e => {
+      for (const t of e.changedTouches) {
+        if (t.identifier !== activeId) continue;
+        activeId = null;
+        knob.style.transform = 'translate(-50%, -50%)';
+        onMove(0, 0);
+      }
+    };
+    zone.addEventListener('touchend', endTouch);
+    zone.addEventListener('touchcancel', endTouch);
+  }
+
+  // 왼쪽: 위/아래=Throttle, 좌/우=Yaw
+  setupJoystick('joy-left', 'knob-left', (x, y) => {
+    touchInput.throttle = y;
+    touchInput.yaw = -x;
+  });
+  // 오른쪽: 위/아래=Pitch, 좌/우=Roll
+  setupJoystick('joy-right', 'knob-right', (x, y) => {
+    touchInput.pitch = -y;
+    touchInput.roll = x;
+  });
+
+  // 모바일 버튼
+  document.getElementById('btn-mode').addEventListener('touchstart', e => {
+    e.preventDefault();
+    flightModeIdx = (flightModeIdx + 1) % FLIGHT_MODES.length;
+    state.holdPos = state.pos.clone();
+    state.targetAlt = state.pos.y;
+    state.vel.set(0,0,0); state.angVel.set(0,0,0);
+    state.rot.x = 0; state.rot.z = 0;
+    [pidP,pidR,pidY,pidA,pidPosX,pidPosZ].forEach(p => { p.integral=0; p.prevErr=0; });
+    const mp = MODE_PARAMS[FLIGHT_MODES[flightModeIdx]];
+    pidA.kp = mp.altKp; pidA.ki = mp.altKi; pidA.kd = mp.altKd;
+    e.target.textContent = FLIGHT_MODES[flightModeIdx];
+  });
+  document.getElementById('btn-cam').addEventListener('touchstart', e => {
+    e.preventDefault();
+    camIdx = (camIdx + 1) % CAM_MODES.length;
+    orbit.enabled = CAM_MODES[camIdx] === 'FREE';
+  });
+  document.getElementById('btn-guide').addEventListener('touchstart', e => {
+    e.preventDefault();
+    guidesVisible = !guidesVisible;
+    guideGroup.visible = guidesVisible;
+    e.target.textContent = guidesVisible ? 'GUIDE' : 'NO GD';
+  });
+  document.getElementById('btn-reset').addEventListener('touchstart', e => {
+    e.preventDefault();
+    resetDrone();
+  });
+}
+
+// ── 키보드 아날로그 입력 (누른 시간에 비례해서 0→1 증가) ──
+const analogKeys = { w:0, s:0, a:0, d:0, i:0, k:0, j:0, l:0 };
+const ANALOG_RISE = 3.0;  // 초당 증가 속도 (0→1까지 0.33초)
+const ANALOG_FALL = 5.0;  // 초당 감소 속도 (1→0까지 0.2초)
+
+function updateAnalogKeys(dt) {
+  for (const k in analogKeys) {
+    if (keys.has(k)) {
+      analogKeys[k] = Math.min(1, analogKeys[k] + ANALOG_RISE * dt);
+    } else {
+      analogKeys[k] = Math.max(0, analogKeys[k] - ANALOG_FALL * dt);
+    }
+  }
+}
+
+function getInput() {
+  if (isMobile) return touchInput;
+  return {
+    throttle: analogKeys.w - analogKeys.s,
+    yaw:      analogKeys.a - analogKeys.d,
+    pitch:    analogKeys.k - analogKeys.i,
+    roll:     analogKeys.l - analogKeys.j,
+  };
+}
+
+// ════════════════════════════════════════════════════════
+//  CAMERA
+// ════════════════════════════════════════════════════════
+const camLabel = document.getElementById('cam-label');
+const smoothPos = new THREE.Vector3().copy(camera.position);
+const smoothTgt = new THREE.Vector3();
+const tmpV = new THREE.Vector3();
+const tmpQ = new THREE.Quaternion();
+
+// ════════════════════════════════════════════════════════
+//  LOOP
+// ════════════════════════════════════════════════════════
+const clock = new THREE.Clock();
+const upVec = new THREE.Vector3();
+const quatP = new THREE.Quaternion();
+let propAngle = 0;
+const hud = document.getElementById('hud');
+
+function _animateBody(dt, inp) {
+  // physics
+  const fm = FLIGHT_MODES[flightModeIdx];
+  const mp = MODE_PARAMS[fm];
+
+  state.targetAlt += inp.throttle * 5 * dt;
+  state.targetAlt = Math.max(0.1, state.targetAlt);
+
+  // 바람 (ATTI 모드에서만 영향)
+  windTimer += dt;
+  if (windTimer > 2) {
+    windTimer = 0;
+    windX = (Math.random() - 0.5) * 0.8;
+    windZ = (Math.random() - 0.5) * 0.8;
+  }
+
+  let tP = inp.pitch * MAX_TILT, tR = inp.roll * MAX_TILT;
+  const tYR = inp.yaw * MAX_YAW_RATE;
+
+  // GPS 모드: 입력 없으면 즉시 정지 + 위치 고정
+  if (fm === 'GPS' && !state.grounded) {
+    const hasInput = inp.pitch !== 0 || inp.roll !== 0;
+    if (hasInput) {
+      state.holdPos.x = state.pos.x;
+      state.holdPos.z = state.pos.z;
+      pidPosX.integral = 0; pidPosX.prevErr = 0;
+      pidPosZ.integral = 0; pidPosZ.prevErr = 0;
+    } else {
+      // 입력 없으면 수평 속도 감속
+      state.vel.x *= Math.max(0, 1 - 3 * dt);
+      state.vel.z *= Math.max(0, 1 - 3 * dt);
+    }
+  }
+
+  // yaw 입력 없으면 각속도 급감쇠 (모든 모드에서)
+  if (inp.yaw === 0) {
+    state.angVel.y *= Math.max(0, 1 - 10 * dt);
+    // 거의 멈추면 완전히 0으로
+    if (Math.abs(state.angVel.y) < 0.01) state.angVel.y = 0;
+  }
+
+  const pO = pidStep(pidP, tP, state.rot.x, dt);
+  const rO = pidStep(pidR, tR, state.rot.z, dt);
+  const yO = pidStep(pidY, tYR, state.angVel.y, dt);
+  const aO = pidStep(pidA, state.targetAlt, state.pos.y, dt);
+
+  const thrust = Math.max(0, Math.min(MAX_THRUST, HOVER + aO));
+  quatP.setFromEuler(state.rot);
+  upVec.set(0,1,0).applyQuaternion(quatP).multiplyScalar(thrust);
+
+  state.vel.x += (upVec.x / MASS) * dt;
+  state.vel.y += (upVec.y / MASS - GRAVITY) * dt;
+  state.vel.z += (upVec.z / MASS) * dt;
+
+  // ATTI 모드: 바람 적용
+  if (fm === 'ATTI' && !state.grounded) {
+    state.vel.x += windX * dt;
+    state.vel.z += windZ * dt;
+  }
+
+  state.vel.multiplyScalar(1 - mp.linDamp * dt);
+
+  state.angVel.x += (pO * 0.5 / MASS) * dt;
+  state.angVel.y += (yO * 0.15 / MASS) * dt;
+  state.angVel.z += (rO * 0.5 / MASS) * dt;
+  state.angVel.multiplyScalar(1 - mp.angDamp * dt);
+
+  state.pos.add(state.vel.clone().multiplyScalar(dt));
+  state.rot.x = Math.max(-MAX_TILT, Math.min(MAX_TILT, state.rot.x + state.angVel.x * dt));
+  state.rot.y += state.angVel.y * dt;
+  state.rot.z = Math.max(-MAX_TILT, Math.min(MAX_TILT, state.rot.z + state.angVel.z * dt));
+
+  if (state.pos.y < 0.1) {
+    state.pos.y = 0.1; state.vel.y = Math.max(0, state.vel.y);
+    state.vel.multiplyScalar(0.3); state.grounded = true;
+  } else { state.grounded = false; }
+
+  drone.position.copy(state.pos);
+  drone.rotation.copy(state.rot);
+
+  // shadow follows drone on ground
+  shadowPlane.position.set(state.pos.x, 0.02, state.pos.z);
+  const shadowScale = Math.max(0.3, 1 - (state.pos.y - 0.1) / 20);
+  shadowPlane.scale.set(shadowScale, shadowScale, shadowScale);
+  shadowPlane.material.opacity = 0.25 * shadowScale;
+
+  // props
+  if (state.targetAlt > 0.2 || !state.grounded) propAngle += dt * 45;
+  props.forEach((p, i) => { p.rotation.y = propAngle * (i % 2 === 0 ? 1 : -1); });
+  const ledBlink = Math.sin(performance.now() * 0.004) > 0;
+  ledFL.visible = ledBlink; ledFR.visible = ledBlink;
+  ledBL.visible = !ledBlink; ledBR.visible = !ledBlink;
+
+  // 모터 사운드 업데이트 (거리 감쇠 포함)
+  const normThrust = Math.max(0, Math.min(1, (thrust - HOVER * 0.5) / (MAX_THRUST - HOVER * 0.5)));
+  updateAudio(normThrust, state.grounded, state.pos, camera.position);
+
+  // camera
+  const mode = CAM_MODES[camIdx];
+  camLabel.textContent = mode === 'FREE' ? '🎥 FREE CAM' :
+    mode === 'PILOT' ? '🧑 조종자 시점' :
+    mode === 'CHASE' ? '🎥 CHASE' : mode === 'SIDE' ? '🎥 SIDE' : '🎥 FPV';
+
+  if (mode !== 'FREE') {
+    tmpQ.setFromEuler(new THREE.Euler(0, state.rot.y, 0));
+    if (mode === 'PILOT') {
+      // 조종자 눈높이(1.6m)에서 드론을 바라보는 시점
+      camera.position.set(PILOT_POS[0], 1.6, PILOT_POS[1]);
+      camera.lookAt(state.pos);
+    } else if (mode === 'CHASE') {
+      tmpV.set(0, 3, 6).applyQuaternion(tmpQ).add(state.pos);
+      smoothPos.lerp(tmpV, 4 * dt); smoothTgt.lerp(state.pos, 6 * dt);
+      camera.position.copy(smoothPos); camera.lookAt(smoothTgt);
+    } else if (mode === 'SIDE') {
+      tmpV.set(8, 3, 0).applyQuaternion(tmpQ).add(state.pos);
+      smoothPos.lerp(tmpV, 4 * dt); smoothTgt.lerp(state.pos, 6 * dt);
+      camera.position.copy(smoothPos); camera.lookAt(smoothTgt);
+    } else {
+      tmpV.set(0, 0.05, -0.25).applyQuaternion(quatP).add(state.pos);
+      camera.position.copy(tmpV);
+      const look = new THREE.Vector3(0, 0, -3).applyQuaternion(quatP).add(state.pos);
+      camera.lookAt(look);
+    }
+  } else { orbit.update(); }
+
+  // HUD
+  const alt = Math.max(0, state.pos.y - 0.1);
+  const spd = Math.sqrt(state.vel.x ** 2 + state.vel.z ** 2);
+  hud.innerHTML =
+    `<span style="color:#0f0">ALT</span> ${alt.toFixed(1)}m &nbsp; ` +
+    `<span style="color:#0ff">SPD</span> ${spd.toFixed(1)}m/s<br>` +
+    `<span style="color:#ff0">YAW</span> ${(state.rot.y*180/Math.PI).toFixed(0)}° &nbsp;` +
+    `PIT ${(state.rot.x*180/Math.PI).toFixed(0)}° &nbsp;` +
+    `ROL ${(state.rot.z*180/Math.PI).toFixed(0)}°<br>` +
+    (state.grounded ? '<span style="color:#f80">■ GROUND</span>' : '<span style="color:#0f0">▲ FLYING</span>') +
+    ` &nbsp; <span style="color:${fm === 'GPS' ? '#0ff' : '#f44'}">` +
+    `${fm === 'GPS' ? '📡 GPS' : '⚠ ATTI'}</span>`;
+
+  renderer.render(scene, camera);
+}
+// ════════════════════════════════════════════════════════
+//  USB 게임패드 (송신기) 지원
+// ════════════════════════════════════════════════════════
+let gamepadIndex = -1;
+const DEADZONE = 0.08;
+
+window.addEventListener('gamepadconnected', e => {
+  gamepadIndex = e.gamepad.index;
+  document.getElementById('gamepad-status').textContent = '게임패드: ' + e.gamepad.id.slice(0, 30);
+  document.getElementById('gamepad-status').style.color = '#0f0';
+});
+window.addEventListener('gamepaddisconnected', () => {
+  gamepadIndex = -1;
+  document.getElementById('gamepad-status').textContent = '게임패드: 미연결';
+  document.getElementById('gamepad-status').style.color = '#888';
+});
+
+function getGamepadInput() {
+  if (gamepadIndex < 0) return null;
+  const gp = navigator.getGamepads()[gamepadIndex];
+  if (!gp) return null;
+  const dz = v => Math.abs(v) < DEADZONE ? 0 : v;
+  // Mode 2: 좌스틱(축0=Yaw, 축1=Throttle반전), 우스틱(축2=Roll, 축3=Pitch반전)
+  return {
+    yaw: -dz(gp.axes[0] || 0),
+    throttle: -dz(gp.axes[1] || 0),
+    roll: dz(gp.axes[2] || 0),
+    pitch: dz(gp.axes[3] || 0),
+  };
+}
+
+// getInput을 게임패드 우선으로 재정의
+const _origGetInput = getInput;
+getInput = function() {
+  const gp = getGamepadInput();
+  if (gp && (Math.abs(gp.throttle) > 0.01 || Math.abs(gp.yaw) > 0.01 ||
+             Math.abs(gp.pitch) > 0.01 || Math.abs(gp.roll) > 0.01)) {
+    return gp;
+  }
+  return _origGetInput();
+};
+
+// ════════════════════════════════════════════════════════
+//  시험 엔진 (시나리오 진행 + 채점)
+// ════════════════════════════════════════════════════════
+const examUI = {
+  overlay: document.getElementById('exam-overlay'),
+  instruction: document.getElementById('exam-instruction'),
+  progress: document.getElementById('exam-progress'),
+  result: document.getElementById('exam-result'),
+};
+
+const SUBJECTS = [
+  // ── 코스1: 이륙 및 호버링콘 이동 ──
+  {
+    id: 'takeoff', name: '① 이륙',
+    desc: 'H 이착륙장에서 수직 상승 (고도 5m)',
+    target: [0, FLY_ALT, 0],
+    check: (p) => p.y >= FLY_ALT - 0.5,
+    altRange: [3, 6], posTol: 1, altTol: 0.5, hoverTime: 3000,
+  },
+  {
+    id: 'move_to_a', name: '① 호버링콘 이동',
+    desc: 'H → 호버링콘(A)으로 수평 이동',
+    target: [A_POS[0], FLY_ALT, A_POS[1]],
+    check: (p) => Math.hypot(p.x - A_POS[0], p.z - A_POS[1]) < 1.5,
+    altRange: [3, 6], posTol: 1.5, altTol: 0.5, hoverTime: 3000,
+  },
+  // ── 코스2: 좌우 호버링 (기수전환) ──
+  {
+    id: 'hovering', name: '② 호버링 (기수전환)',
+    desc: '호버링콘(A)에서 기수: 우측→좌측→전방',
+    target: [A_POS[0], FLY_ALT, A_POS[1]],
+    hoverSeq: [
+      { yaw: 0,             label: '기수 전방 유지', time: 3000 },
+      { yaw: -Math.PI / 2,  label: '기수 우측 (D키) → 정지', time: 5000 },
+      { yaw: Math.PI / 2,   label: '기수 좌측 (A키) → 정지', time: 5000 },
+      { yaw: 0,             label: '기수 전방 복귀', time: 3000 },
+    ],
+    altRange: [3, 7], posTol: 1.5, altTol: 1.5,
+  },
+  // ── 코스3: 직진 및 후진 ──
+  {
+    id: 'straight', name: '③ 직진·후진비행',
+    desc: 'A → E(전방 50m) 직진, 호버링 후 후진 복귀',
+    waypoints: [
+      { pos: [E_POS[0], FLY_ALT, E_POS[1]], tol: 5, label: 'E 도달 (직진)' },
+      { pos: [A_POS[0], FLY_ALT, A_POS[1]], tol: 2, label: 'A 복귀 (후진)' },
+    ],
+    altRange: [3, 6], posTol: 5, altTol: 0.5,
+  },
+  // ── 코스4: 삼각비행 ──
+  {
+    id: 'triangle', name: '④ 삼각비행',
+    desc: 'A→우측콘(D)→대각상승→A상공(11.5m)→대각하강→좌측콘(B)',
+    waypoints: [
+      { pos: [D_POS[0], FLY_ALT, D_POS[1]], tol: 2, label: '우측콘 이동', hover: 5000 },
+      { pos: [A_POS[0], TRI_HIGH, A_POS[1]], tol: 3, label: '대각상승 (11.5m)', hover: 5000 },
+      { pos: [B_POS[0], TRI_LOW, B_POS[1]], tol: 2, label: '좌측콘 대각하강 (3.5m)', hover: 5000 },
+      { pos: [A_POS[0], FLY_ALT, A_POS[1]], tol: 2, label: '호버링콘 복귀' },
+    ],
+    altRange: [2, 13], posTol: 3, altTol: 1,
+  },
+  // ── 코스5: 원주비행 ──
+  {
+    id: 'move_to_h_circle', name: '⑤ H 이동 (원주준비)',
+    desc: '호버링콘 → 착륙장(H) 상공으로 이동',
+    target: [0, FLY_ALT, 0],
+    check: (p) => Math.hypot(p.x, p.z) < 1.5 && p.y > FLY_ALT - 1,
+    altRange: [3, 6], posTol: 1.5, altTol: 0.5, hoverTime: 3000,
+  },
+  {
+    id: 'hover_yaw_circle', name: '⑤ 좌측 호버링',
+    desc: 'H 상공에서 기수 좌측(90°) 전환 후 5초 유지',
+    target: [0, FLY_ALT, 0],
+    hoverSeq: [
+      { yaw: Math.PI / 2, label: '기수 좌측 전환 (A키)', time: 5000 },
+    ],
+    altRange: [3, 7], posTol: 1.5, altTol: 1.5,
+  },
+  {
+    id: 'circle', name: '⑤ 원주비행',
+    desc: '좌측콘(B)→전방콘(C)→우측콘(D)→H 복귀',
+    waypoints: [
+      { pos: [B_POS[0], FLY_ALT, B_POS[1]], tol: 3, label: '좌측콘 통과' },
+      { pos: [C_POS[0], FLY_ALT, C_POS[1]], tol: 3, label: '전방콘(12시) 통과' },
+      { pos: [D_POS[0], FLY_ALT, D_POS[1]], tol: 3, label: '우측콘 통과' },
+      { pos: [0, FLY_ALT, 0], tol: 2, label: 'H 복귀' },
+    ],
+    altRange: [3, 6], posTol: 3, altTol: 0.5,
+  },
+  {
+    id: 'hover_front', name: '⑤ 기수 전방 복귀',
+    desc: 'H 상공에서 기수를 전방(0°)으로 복귀',
+    target: [0, FLY_ALT, 0],
+    hoverSeq: [
+      { yaw: 0, label: '기수 전방 복귀', time: 3000 },
+    ],
+    altRange: [3, 7], posTol: 1.5, altTol: 1.5,
+  },
+  // ── 코스6: 비상접근 및 착륙 ──
+  {
+    id: 'emergency_climb', name: '⑥ 비상준비 (상승)',
+    desc: 'H 상공에서 7m까지 상승 후 5초 호버링',
+    target: [0, FLY_ALT + 2, 0],
+    check: (p) => p.y >= FLY_ALT + 1.5 && Math.hypot(p.x, p.z) < 1.5,
+    altRange: [5, 8], posTol: 1.5, altTol: 0.5, hoverTime: 5000,
+  },
+  {
+    id: 'emergency', name: '⑥ 비상착륙',
+    desc: '비상! — F(비상착륙장)로 45도 대각하강, 신속 착륙',
+    target: [EPAD_POS[0], 0.1, EPAD_POS[1]],
+    check: (p) => p.y < 0.3 && Math.hypot(p.x - EPAD_POS[0], p.z - EPAD_POS[1]) < 1.5,
+    altRange: [0, 8], posTol: 1.5, altTol: 0.5,
+  },
+  // ── 코스7: 정상접근 및 착륙 (ATTI) ──
+  {
+    id: 'normal_land', name: '⑦ 정상착륙 (ATTI)',
+    desc: 'ATTI 모드로 전환(G키) → F이륙 → 정지5초 → H이동 → 정지5초 → 착륙',
+    forceMode: 'ATTI',
+    waypoints: [
+      { pos: [EPAD_POS[0], FLY_ALT, EPAD_POS[1]], tol: 2, label: 'F에서 이륙', hover: 5000 },
+      { pos: [0, FLY_ALT, 0], tol: 2, label: 'H 상공 도착 (ATTI)', hover: 5000 },
+      { pos: [0, 0.1, 0], tol: 1.5, label: 'H 착륙', land: true },
+    ],
+    altRange: [0, 7], posTol: 1.5, altTol: 0.5,
+  },
+  // ── 코스8: 측풍접근 및 착륙 (GPS) ──
+  {
+    id: 'crosswind', name: '⑧ 측풍착륙 (GPS)',
+    desc: 'GPS 전환(G키) → H이륙 → 우측호버링 → 우측콘 → H착륙',
+    forceMode: 'GPS',
+    waypoints: [
+      { pos: [0, FLY_ALT, 0], tol: 1.5, label: 'H 이륙', hover: 5000 },
+      { pos: [0, FLY_ALT, 0], tol: 1.5, label: '우측 호버링 (D키로 기수 우측)', hover: 5000, needYaw: -Math.PI / 2 },
+      { pos: [D_POS[0], FLY_ALT, D_POS[1]], tol: 3, label: '우측콘 도착', hover: 5000 },
+      { pos: [0, FLY_ALT, 0], tol: 2, label: 'H 상공 이동', hover: 5000 },
+      { pos: [0, 0.1, 0], tol: 1.5, label: 'H 착륙', land: true },
+    ],
+    altRange: [0, 6], posTol: 1.5, altTol: 0.5,
+  },
+];
+
+const exam = {
+  active: false,
+  subjectIdx: 0,
+  phase: 'IDLE', // IDLE, COUNTDOWN, FLYING, HOVER_WAIT, HOVER_SEQ, WAYPOINT, TRANSITION, DONE
+  startTime: 0,
+  subjectStart: 0,
+  hoverStart: 0,
+  wpIdx: 0,
+  seqIdx: 0,      // hoverSeq 현재 단계
+  seqStart: 0,    // hoverSeq 단계 시작 시간
+  wpHoverStart: 0, // 웨이포인트 정지 타이머
+  wpHoverDone: false,
+  requiredMode: null, // 과목별 요구 모드
+  results: [],
+  maxPosErr: 0,
+  maxAltErr: 0,
+  violations: [],
+};
+
+function distXZ(a, b) { return Math.hypot(a.x - b[0], a.z - b[2]); }
+function distY(a, b) { return Math.abs(a.y - b[1]); }
+
+function startExam() {
+  examUI.overlay.classList.add('hidden');
+  exam.active = true;
+  exam.subjectIdx = 0;
+  exam.phase = 'COUNTDOWN';
+  exam.startTime = performance.now();
+  exam.results = [];
+  resetDrone();
+  beginCountdown();
+}
+
+function startFreeFly() {
+  examUI.overlay.classList.add('hidden');
+  exam.active = false;
+  exam.phase = 'IDLE';
+}
+
+let countdownVal = 3;
+function beginCountdown() {
+  countdownVal = 3;
+  examUI.instruction.style.display = 'block';
+  examUI.instruction.textContent = countdownVal;
+  const cdi = setInterval(() => {
+    countdownVal--;
+    if (countdownVal <= 0) {
+      clearInterval(cdi);
+      beginSubject();
+    } else {
+      examUI.instruction.textContent = countdownVal;
+    }
+  }, 1000);
+}
+
+function beginSubject() {
+  const sub = SUBJECTS[exam.subjectIdx];
+  exam.phase = sub.waypoints ? 'WAYPOINT' : sub.hoverSeq ? 'HOVER_SEQ' : (sub.hoverTime ? 'HOVER_WAIT' : 'FLYING');
+  exam.subjectStart = performance.now();
+  exam.hoverStart = 0;
+  exam.wpIdx = 0;
+  exam.seqIdx = 0;
+  exam.seqStart = 0;
+  exam.wpHoverStart = 0;
+  exam.wpHoverDone = false;
+  exam.maxPosErr = 0;
+  exam.maxAltErr = 0;
+  exam.violations = [];
+
+  // 과목별 비행모드 안내 (전환은 조종자가 직접)
+  if (sub.forceMode) {
+    exam.requiredMode = sub.forceMode;
+  } else {
+    exam.requiredMode = null;
+  }
+
+  examUI.instruction.style.display = 'block';
+  examUI.instruction.textContent = sub.desc;
+  examUI.progress.style.display = 'block';
+  setTimeout(() => { examUI.instruction.style.display = 'none'; }, 3000);
+}
+
+function examTick() {
+  if (!exam.active || exam.phase === 'IDLE' || exam.phase === 'COUNTDOWN' || exam.phase === 'DONE') return;
+
+  const sub = SUBJECTS[exam.subjectIdx];
+  const p = state.pos;
+  const elapsed = performance.now() - exam.subjectStart;
+
+  // 위치/고도 오차 측정
+  if (sub.target) {
+    const posErr = distXZ(p, sub.target);
+    const altErr = distY(p, sub.target);
+    exam.maxPosErr = Math.max(exam.maxPosErr, posErr);
+    exam.maxAltErr = Math.max(exam.maxAltErr, altErr);
+    if (posErr > sub.posTol) exam.violations.push(`위치이탈 ${posErr.toFixed(1)}m`);
+    if (altErr > sub.altTol * 2) exam.violations.push(`고도이탈 ${altErr.toFixed(1)}m`);
+  }
+
+  // 진행 상황 표시
+  let progressText = `<span style="color:#0cf">[${exam.subjectIdx + 1}/${SUBJECTS.length}]</span> ${sub.name}`;
+
+  // 모드 전환 안내
+  if (exam.requiredMode && FLIGHT_MODES[flightModeIdx] !== exam.requiredMode) {
+    progressText += `<br><span style="color:#f44;font-weight:bold">⚠ ${exam.requiredMode} 모드로 전환하세요 (G키)</span>`;
+  }
+
+  if (exam.phase === 'HOVER_WAIT') {
+    // 호버링 판정: 허용 범위 내에 있으면 타이머 진행
+    const inRange = sub.target &&
+      distXZ(p, sub.target) < sub.posTol &&
+      distY(p, sub.target) < sub.altTol;
+
+    if (inRange) {
+      if (exam.hoverStart === 0) exam.hoverStart = performance.now();
+      const held = performance.now() - exam.hoverStart;
+      const remaining = Math.max(0, (sub.hoverTime - held) / 1000);
+      progressText += ` &nbsp; <span style="color:#0f0">⏱ ${remaining.toFixed(1)}s</span>`;
+      if (held >= sub.hoverTime) {
+        completeSubject();
+        return;
+      }
+    } else {
+      exam.hoverStart = 0; // 범위 벗어나면 리셋
+      progressText += ` &nbsp; <span style="color:#f44">범위 밖</span>`;
+    }
+  } else if (exam.phase === 'HOVER_SEQ') {
+    const seq = sub.hoverSeq[exam.seqIdx];
+    const inRange = sub.target &&
+      distXZ(p, sub.target) < sub.posTol &&
+      Math.abs(p.y - sub.target[1]) < sub.altTol;
+
+    // 기수 방향 판정 (±30° 허용)
+    let yawDiff = state.rot.y - seq.yaw;
+    // -π ~ π 범위로 정규화
+    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+    const yawOk = Math.abs(yawDiff) < Math.PI / 6; // ±30°
+
+    if (inRange && yawOk) {
+      if (exam.seqStart === 0) exam.seqStart = performance.now();
+      const held = performance.now() - exam.seqStart;
+      const remaining = Math.max(0, (seq.time - held) / 1000);
+      progressText += `<br><span style="color:#0f0">✓ ${seq.label} — ${remaining.toFixed(1)}s</span>`;
+      if (held >= seq.time) {
+        exam.seqIdx++;
+        exam.seqStart = 0;
+        if (exam.seqIdx >= sub.hoverSeq.length) {
+          completeSubject();
+          return;
+        }
+        const next = sub.hoverSeq[exam.seqIdx];
+        examUI.instruction.style.display = 'block';
+        examUI.instruction.textContent = next.label;
+        setTimeout(() => { examUI.instruction.style.display = 'none'; }, 2500);
+      }
+    } else {
+      exam.seqStart = 0;
+      let hint = '';
+      if (!inRange) hint += '<span style="color:#f44">위치/고도 범위 밖</span> ';
+      if (!yawOk) hint += `<span style="color:#f80">기수 방향 맞추세요 (${(seq.yaw * 180 / Math.PI).toFixed(0)}°)</span>`;
+      progressText += `<br>${seq.label} — ${hint}`;
+    }
+  } else if (exam.phase === 'FLYING') {
+    if (sub.check && sub.check(p)) {
+      completeSubject();
+      return;
+    }
+    if (sub.target) {
+      const dist = distXZ(p, sub.target);
+      progressText += ` &nbsp; 거리: ${dist.toFixed(1)}m`;
+    }
+  } else if (exam.phase === 'WAYPOINT') {
+    const wp = sub.waypoints[exam.wpIdx];
+    const dist3 = wp.land
+      ? Math.hypot(p.x - wp.pos[0], p.z - wp.pos[2])
+      : Math.hypot(p.x - wp.pos[0], p.y - wp.pos[1], p.z - wp.pos[2]);
+    const reached = wp.land
+      ? (p.y < 0.3 && Math.hypot(p.x - wp.pos[0], p.z - wp.pos[2]) < wp.tol)
+      : (Math.hypot(p.x - wp.pos[0], p.z - wp.pos[2]) < wp.tol && Math.abs(p.y - wp.pos[1]) < wp.tol);
+
+    progressText += ` &nbsp; → ${wp.label} (${distXZ(p, wp.pos).toFixed(1)}m)`;
+
+    if (reached) {
+      // 웨이포인트에 hover 시간이 있으면 범위 내 유지해야 카운트
+      if (wp.hover && !exam.wpHoverDone) {
+        if (exam.wpHoverStart === 0) {
+          exam.wpHoverStart = performance.now();
+          examUI.instruction.style.display = 'block';
+          examUI.instruction.textContent = `${wp.label} — 정지 유지`;
+        }
+        const held = performance.now() - exam.wpHoverStart;
+        const remaining = Math.max(0, (wp.hover - held) / 1000);
+        progressText += ` <span style="color:#0f0">⏱ 정지 ${remaining.toFixed(1)}s</span>`;
+        if (held < wp.hover) {
+          // 카운트 중 — progress 업데이트 후 리턴
+          examUI.progress.innerHTML = progressText +
+            `<br><span style="color:#888">경과: ${(elapsed / 1000).toFixed(0)}s</span>`;
+          return;
+        }
+        exam.wpHoverDone = true;
+        examUI.instruction.style.display = 'none';
+      }
+      // 다음 웨이포인트로
+      exam.wpIdx++;
+      exam.wpHoverStart = 0;
+      exam.wpHoverDone = false;
+      if (exam.wpIdx >= sub.waypoints.length) {
+        completeSubject();
+        return;
+      }
+      const next = sub.waypoints[exam.wpIdx];
+      examUI.instruction.style.display = 'block';
+      examUI.instruction.textContent = next.label;
+      setTimeout(() => { examUI.instruction.style.display = 'none'; }, 2000);
+    } else {
+      // 범위 밖으로 나가면 정지 타이머 리셋
+      if (exam.wpHoverStart > 0) {
+        exam.wpHoverStart = 0;
+        exam.wpHoverDone = false;
+        progressText += ` <span style="color:#f44">범위 밖 — 다시 정지하세요</span>`;
+      }
+    }
+  }
+
+  // 시간 제한 (5분)
+  if (elapsed > 300000) {
+    exam.violations.push('시간초과');
+    completeSubject();
+    return;
+  }
+
+  examUI.progress.innerHTML = progressText +
+    `<br><span style="color:#888">경과: ${(elapsed / 1000).toFixed(0)}s</span>`;
+}
+
+function completeSubject() {
+  const sub = SUBJECTS[exam.subjectIdx];
+  const duration = performance.now() - exam.subjectStart;
+
+  // S/U 판정
+  const uniqueViolations = [...new Set(exam.violations)];
+  const grade = uniqueViolations.length > 3 ? 'U' : 'S'; // 위반 4회 이상이면 U
+
+  exam.results.push({
+    id: sub.id,
+    name: sub.name,
+    grade,
+    maxPosErr: exam.maxPosErr,
+    maxAltErr: exam.maxAltErr,
+    durationMs: duration,
+    violations: uniqueViolations.slice(0, 5),
+  });
+
+  exam.subjectIdx++;
+  if (exam.subjectIdx >= SUBJECTS.length) {
+    finishExam();
+    return;
+  }
+
+  // 다음 과목 전환
+  exam.phase = 'COUNTDOWN';
+  examUI.instruction.style.display = 'block';
+  examUI.instruction.innerHTML = `<span style="color:${grade === 'S' ? '#0f0' : '#f44'}">${sub.name}: ${grade}</span><br><span style="font-size:14px">다음: ${SUBJECTS[exam.subjectIdx].name}</span>`;
+  setTimeout(() => {
+    beginSubject();
+  }, 3000);
+}
+
+let includeOral = false; // 구술시험 포함 여부
+
+function finishExam() {
+  exam.active = false;
+  exam.phase = 'DONE';
+  examUI.instruction.style.display = 'none';
+  examUI.progress.style.display = 'none';
+
+  // 구술시험 포함 모드면 비행 후 구술로
+  if (includeOral) {
+    includeOral = false;
+    exam.flightResults = [...exam.results]; // 비행 결과 저장
+    exam.flightTime = ((performance.now() - exam.startTime) / 1000).toFixed(0);
+    startOralAfterFlight();
+    return;
+  }
+
+  showFinalResult();
+}
+
+function showFinalResult() {
+  const results = exam.flightResults || exam.results;
+  const totalTime = exam.flightTime || ((performance.now() - exam.startTime) / 1000).toFixed(0);
+  const flightPass = results.every(r => r.grade === 'S');
+  const oralPass = exam.oralScore === undefined || exam.oralScore >= 4;
+  const allPass = flightPass && oralPass;
+
+  let html = `<h1 style="font-size:36px;margin:20px;color:${allPass ? '#0f0' : '#f44'}">${allPass ? '✅ 최종 합격' : '❌ 불합격'}</h1>`;
+  html += `<p style="color:#aaa;margin-bottom:8px">실기비행: ${totalTime}초</p>`;
+
+  if (exam.oralScore !== undefined) {
+    html += `<p style="color:${oralPass ? '#0f0' : '#f44'};margin-bottom:16px">구술시험: ${exam.oralScore}/${oralTotal} ${oralPass ? '합격' : '불합격'}</p>`;
+  }
+
+  html += `<table class="result-table">`;
+  html += `<tr><th>#</th><th>과목</th><th>판정</th><th>위치오차</th><th>고도오차</th><th>시간</th><th>비고</th></tr>`;
+  results.forEach((r, i) => {
+    html += `<tr>
+      <td>${i + 1}</td>
+      <td>${r.name}</td>
+      <td class="${r.grade === 'S' ? 'grade-s' : 'grade-u'}">${r.grade}</td>
+      <td>${r.maxPosErr.toFixed(1)}m</td>
+      <td>${r.maxAltErr.toFixed(1)}m</td>
+      <td>${(r.durationMs / 1000).toFixed(0)}s</td>
+      <td style="font-size:11px;color:#888;max-width:150px">${r.violations.join(', ') || '-'}</td>
+    </tr>`;
+  });
+  html += `</table>`;
+  html += `<div style="margin-top:16px">
+    <button class="exam-btn" onclick="location.reload()">다시 시작</button>
+  </div>`;
+
+  examUI.result.innerHTML = html;
+  examUI.result.style.display = 'flex';
+}
+
+// ════════════════════════════════════════════════════════
+//  구술시험 (퀴즈)
+// ════════════════════════════════════════════════════════
+const ORAL_QUESTIONS = [
+  {
+    q: 'GPS 모드와 ATTI 모드의 차이점은?',
+    choices: [
+      'GPS는 위치고정, ATTI는 자세만 유지하고 위치 드리프트 발생',
+      'GPS는 실내용, ATTI는 실외용 모드',
+      'GPS는 고도만 유지, ATTI는 위치도 유지',
+      'GPS와 ATTI는 동일한 기능이다',
+    ],
+    answer: 0,
+  },
+  {
+    q: '멀티콥터에서 토크 반작용(Anti-torque)을 어떻게 상쇄하는가?',
+    choices: [
+      '꼬리 로터를 사용한다',
+      '프로펠러 회전 방향을 CW/CCW 교차 배치한다',
+      '무게중심을 이동시킨다',
+      '프로펠러 피치를 조절한다',
+    ],
+    answer: 1,
+  },
+  {
+    q: '초경량비행장치의 비행 가능 최대 고도(AGL)는?',
+    choices: [
+      '100m',
+      '150m',
+      '200m',
+      '300m',
+    ],
+    answer: 1,
+  },
+  {
+    q: '비행 중 조종기 통신(RC)이 두절되었을 때 적절한 대처는?',
+    choices: [
+      '즉시 전원을 끈다',
+      'RTH(Return to Home) 기능이 작동하며, 비상착륙을 준비한다',
+      '다른 주파수로 전환한다',
+      '그대로 비행을 계속한다',
+    ],
+    answer: 1,
+  },
+  {
+    q: 'LiPo 배터리 보관 시 적정 충전량은?',
+    choices: [
+      '완충(100%) 상태로 보관',
+      '완방전(0%) 상태로 보관',
+      '약 60% (스토리지 전압 3.8V/셀) 상태로 보관',
+      '충전량과 무관하다',
+    ],
+    answer: 2,
+  },
+  {
+    q: '윈드시어(Wind Shear)란 무엇인가?',
+    choices: [
+      '일정하게 부는 바람',
+      '고도나 위치에 따라 풍향/풍속이 급변하는 현상',
+      '바람이 전혀 없는 상태',
+      '태풍급 강풍을 의미한다',
+    ],
+    answer: 1,
+  },
+  {
+    q: '지면효과(Ground Effect)란?',
+    choices: [
+      '지면 근처에서 양력이 감소하는 현상',
+      '지면 근처에서 프로펠러 하강기류가 반사되어 양력이 증가하는 현상',
+      '지면에서 기체가 자동으로 착륙하는 기능',
+      '바람이 지면에서 반사되는 현상',
+    ],
+    answer: 1,
+  },
+  {
+    q: '비행 전 점검사항으로 올바르지 않은 것은?',
+    choices: [
+      '배터리 잔량 확인',
+      '프로펠러 손상 여부 확인',
+      'GPS 위성 수신 상태 확인',
+      '비행 후 기체 세척 여부 확인',
+    ],
+    answer: 3,
+  },
+  {
+    q: 'Yaw, Pitch, Roll 중 기수 방향(좌우 회전)을 제어하는 축은?',
+    choices: [
+      'Pitch',
+      'Roll',
+      'Yaw',
+      'Throttle',
+    ],
+    answer: 2,
+  },
+  {
+    q: '드론 비행 시 사고 발생 시 보고해야 할 기관은?',
+    choices: [
+      '경찰서',
+      '지방항공청 또는 항공안전기술원',
+      '소방서',
+      '시청/구청',
+    ],
+    answer: 1,
+  },
+];
+
+let oralIdx = 0, oralCorrect = 0, oralTotal = 5;
+let oralSelected = []; // 랜덤 5문제 선택
+
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function startOralExam() {
+  includeOral = true;
+  examUI.overlay.classList.add('hidden');
+  startExam();
+}
+
+function startOralAfterFlight() {
+  oralSelected = shuffleArray(ORAL_QUESTIONS).slice(0, oralTotal);
+  oralIdx = 0;
+  oralCorrect = 0;
+  document.getElementById('oral-exam').classList.remove('hidden');
+  showOralQuestion();
+}
+
+function showOralQuestion() {
+  const q = oralSelected[oralIdx];
+  document.getElementById('oral-title').textContent = `구술시험 (${oralIdx + 1}/${oralTotal})`;
+  document.getElementById('oral-question').textContent = q.q;
+  document.getElementById('oral-feedback').textContent = '';
+  const choicesDiv = document.getElementById('oral-choices');
+  choicesDiv.innerHTML = '';
+  q.choices.forEach((c, i) => {
+    const btn = document.createElement('button');
+    btn.textContent = `${i + 1}. ${c}`;
+    btn.style.cssText = 'padding:12px 16px;border-radius:8px;border:1px solid #555;background:rgba(255,255,255,0.05);color:#fff;font:15px monospace;cursor:pointer;text-align:left;line-height:1.5';
+    btn.addEventListener('click', () => answerOral(i));
+    choicesDiv.appendChild(btn);
+  });
+}
+
+function answerOral(choice) {
+  const q = oralSelected[oralIdx];
+  const fb = document.getElementById('oral-feedback');
+  const btns = document.getElementById('oral-choices').children;
+
+  // 선택 비활성화
+  for (const b of btns) b.style.pointerEvents = 'none';
+
+  if (choice === q.answer) {
+    oralCorrect++;
+    btns[choice].style.background = 'rgba(0,200,0,0.3)';
+    btns[choice].style.borderColor = '#0f0';
+    fb.innerHTML = '<span style="color:#0f0">✓ 정답입니다</span>';
+  } else {
+    btns[choice].style.background = 'rgba(200,0,0,0.3)';
+    btns[choice].style.borderColor = '#f44';
+    btns[q.answer].style.background = 'rgba(0,200,0,0.2)';
+    btns[q.answer].style.borderColor = '#0f0';
+    fb.innerHTML = `<span style="color:#f44">✗ 오답 — 정답: ${q.answer + 1}번</span>`;
+  }
+
+  setTimeout(() => {
+    oralIdx++;
+    if (oralIdx >= oralTotal) {
+      finishOralExam();
+    } else {
+      showOralQuestion();
+    }
+  }, 2000);
+}
+
+function finishOralExam() {
+  const pass = oralCorrect >= 4; // 5문제 중 4개 이상 합격
+  const fb = document.getElementById('oral-feedback');
+  document.getElementById('oral-title').textContent = '구술시험 결과';
+  document.getElementById('oral-question').innerHTML =
+    `<span style="font-size:36px;color:${pass ? '#0f0' : '#f44'}">${pass ? '합격' : '불합격'}</span><br>` +
+    `<span style="font-size:20px">${oralCorrect} / ${oralTotal} 정답</span>`;
+  document.getElementById('oral-choices').innerHTML = '';
+
+  exam.oralScore = oralCorrect;
+  fb.innerHTML = pass
+    ? '<span style="color:#0cf">최종 결과를 확인합니다...</span>'
+    : '<span style="color:#f44">4문제 이상 정답이어야 합격입니다</span>';
+  setTimeout(() => {
+    document.getElementById('oral-exam').classList.add('hidden');
+    showFinalResult();
+  }, 2500);
+}
+
+// 버튼 이벤트
+document.getElementById('btn-exam-start').addEventListener('click', startOralExam);
+document.getElementById('btn-flight-only').addEventListener('click', startExam);
+document.getElementById('btn-free-fly').addEventListener('click', startFreeFly);
+
+// 메인 루프
+function mainLoop() {
+  requestAnimationFrame(mainLoop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  updateAnalogKeys(dt);
+  const inp = getInput();
+  _animateBody(dt, inp);
+  examTick();
+}
+
+// 시작
+examUI.overlay.classList.remove('hidden');
+mainLoop();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
